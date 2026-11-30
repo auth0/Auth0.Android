@@ -108,10 +108,11 @@ private fun JsonObject.transports(): List<String>? {
 private fun JsonObject.wholeNumberOrNull(key: String): Long? {
     val element = get(key) ?: return null
     if (!element.isJsonPrimitive || !element.asJsonPrimitive.isNumber) return null
-    val value = element.asBigDecimal
     return try {
-        value.toBigIntegerExact().takeIf { it.bitLength() < LONG_BITS }?.toLong()
+        element.asBigDecimal.toBigIntegerExact().takeIf { it.bitLength() < LONG_BITS }?.toLong()
     } catch (e: ArithmeticException) {
+        null
+    } catch (e: NumberFormatException) {
         null
     }
 }

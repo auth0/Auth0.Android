@@ -87,7 +87,7 @@ public class PasskeyRegistrationTest {
 
     @Test
     public fun `leaves out a publicKeyAlgorithm that is not a whole number`() {
-        for (value in listOf("-7.5", "\"-7\"", "true", "null", "[-7]")) {
+        for (value in listOf("-7.5", "\"-7\"", "true", "null", "[-7]", "1e2147483648")) {
             val input = edit { getAsJsonObject("response").add("publicKeyAlgorithm", JsonParser.parseString(value)) }
 
             assertThat("value=$value", response(passkeyRegistrationResponse(input)).containsKey("publicKeyAlgorithm"), `is`(false))

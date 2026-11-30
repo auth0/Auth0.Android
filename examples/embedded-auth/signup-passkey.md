@@ -23,7 +23,8 @@ carries. `NextAction.ConfirmSignup.password` and `ConfirmSignup.passkey` tell yo
   password sent with one, so the SDK has no way to send both.
 - **Neither** is `confirmSignup()` with no password. The server accepts it only when no password is required.
 
-`NextAction.Signup.passkeyRequirement` (`OPTIONAL` or `NONE`) announces the passkey earlier, so the first screen can tell the
+`NextAction.Signup.passkeyRequirement` (`NONE`, `OPTIONAL` or `REQUIRED`, like `passwordRequirement`; the server currently
+only sends `OPTIONAL`) announces the passkey earlier, so the first screen can tell the
 user it is possible. **Decide from the latest `ConfirmSignup.passkey`**, not from `passkeyRequirement`: each offer carries its
 own options, and a later offer can leave the passkey out.
 
@@ -32,8 +33,9 @@ own options, and a later offer can leave the passkey out.
 - The same as for [passkey sign-in](passkey.md#requirements): passkeys enabled on the connection, a custom domain, the app
   registered on the Auth0 application (package name and SHA-256 fingerprint), Android 9 (API 28) or later, and
   `androidx.credentials` in your app.
-- The `capabilities` you pass to `authorize` don't control this. `EmbeddedCapability.VERIFY_PASSKEY` covers passkey sign-in
-  only, so leaving it out doesn't hide the signup passkey. Check the device yourself before offering it.
+- Signup, and with it the signup passkey, needs `EmbeddedCapability.SIGNUP` and `CONFIRM_SIGNUP` in the `capabilities` you pass
+  to `authorize`. `VERIFY_PASSKEY` covers passkey sign-in only, so leaving it out doesn't hide the signup passkey. Check the
+  device yourself before offering it.
 
 ## Example
 
