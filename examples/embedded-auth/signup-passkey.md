@@ -72,9 +72,9 @@ try {
     val error = e.error as? EmbeddedAuthError.InsufficientAuthorization ?: throw e
     when (error.reason) {
         EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED -> {
-            /* error.nextActions has ConfirmSignup again with the same options: create a NEW passkey (step 3) and
-               call confirmSignup again, or choose the password with confirmSignup(password), or neither with
-               confirmSignup() when no password is required */
+            /* error.nextActions has ConfirmSignup again with the same options: create a passkey again (step 3) or
+               resend the same one, and call confirmSignup again, or choose the password with confirmSignup(password),
+               or neither with confirmSignup() when no password is required */
         }
         else -> { /* the tenant requires more steps: continue with error.nextActions */ }
     }
@@ -88,16 +88,17 @@ embedded.confirmSignup(password).await()   // the password choice
 embedded.confirmSignup().await()           // neither, when no password is required
 ```
 
-- **A rejected passkey keeps the flow open.** `PASSKEY_REGISTRATION_FAILED` comes back with the same passkey options. Don't
-  submit the same result again: the server rejects a passkey it already has. Create a new one, or choose another way to
-  finish.
+- **A rejected passkey keeps the flow open.** `PASSKEY_REGISTRATION_FAILED` comes back with the same passkey options. You
+  can create a passkey again, or send the one you already created once more. Or choose another way to finish: a password,
+  or neither when no password is required. On a custom database connection, a rejected passkey ends the flow instead, with
+  the terminal `EmbeddedAuthError.InvalidRequest`.
 - **The SDK sends only the fields the server accepts** from `registrationResponseJson`. A result that doesn't match is
   rejected locally with `EmbeddedAuthError.InvalidInput`, nothing is sent and the flow is unchanged. With no flow in
   progress, the call completes with `EmbeddedAuthError.NoActiveSession`, whatever the JSON holds.
 - **A passkey stays on the device if the signup then fails** for another reason, for example the account can't be created
   (`EmbeddedAuthError.InvalidRequest`, which ends the flow). The app can't remove it.
-- **In Java, `confirmSignup(null)` is ambiguous**, because `null` fits both the password and the passkey versions. Call
-  `confirmSignup()` for neither, or pass a typed value.
+- **In Java, the passkey version is called `confirmSignupWithPasskey`**, so `confirmSignup(null)` and `confirmSignup()`
+  keep working as before.
 
 <details>
   <summary>Using callbacks</summary>
@@ -119,7 +120,7 @@ Auth0 auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN");
 EmbeddedAuthClient embedded = new EmbeddedAuthClient(auth0);
 
 // registrationJson is CreatePublicKeyCredentialResponse.getRegistrationResponseJson() from Credential Manager.
-embedded.confirmSignup(new PasskeyRegistration(registrationJson))
+embedded.confirmSignupWithPasskey(new PasskeyRegistration(registrationJson))
     .start(new Callback<Credentials, EmbeddedAuthException>() {
         @Override public void onSuccess(Credentials credentials) {
             // credentials.getAccessToken()

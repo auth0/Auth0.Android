@@ -1,9 +1,6 @@
 package com.auth0.android.embedded.authorize
 
-import com.auth0.android.embedded.passkey.AuthenticatorSelection
-import com.auth0.android.embedded.passkey.PasskeyUser
-import com.auth0.android.embedded.passkey.PublicKeyCredentialParameter
-import com.auth0.android.embedded.passkey.RelyingParty
+import com.auth0.android.embedded.passkey.PasskeyCreationOptions
 import com.auth0.android.embedded.passkey.ResidentKey
 import com.auth0.android.embedded.passkey.UserVerification
 import com.google.gson.GsonBuilder
@@ -496,15 +493,15 @@ public class NextActionMapperTest {
         val passkey = action.passkey!!
         assertThat(passkey.options.challenge, `is`("Y3JlYXRl"))
         assertThat(passkey.options.timeout, `is`(900000L))
-        assertThat(passkey.options.rp, `is`(RelyingParty("login.example.com", "login.example.com")))
-        assertThat(passkey.options.user, `is`(PasskeyUser("dXNlci1oYW5kbGU", "jane@example.com", "jane@example.com")))
+        assertThat(passkey.options.rp, `is`(PasskeyCreationOptions.RelyingParty("login.example.com", "login.example.com")))
+        assertThat(passkey.options.user, `is`(PasskeyCreationOptions.PasskeyUser("dXNlci1oYW5kbGU", "jane@example.com", "jane@example.com")))
         assertThat(
             passkey.options.pubKeyCredParams,
-            `is`(listOf(PublicKeyCredentialParameter("public-key", -8), PublicKeyCredentialParameter("public-key", -7)))
+            `is`(listOf(PasskeyCreationOptions.PublicKeyCredentialParameter("public-key", -8), PasskeyCreationOptions.PublicKeyCredentialParameter("public-key", -7)))
         )
         assertThat(
             passkey.options.authenticatorSelection,
-            `is`(AuthenticatorSelection(ResidentKey.REQUIRED, UserVerification.PREFERRED))
+            `is`(PasskeyCreationOptions.AuthenticatorSelection(ResidentKey.REQUIRED, UserVerification.PREFERRED))
         )
         assertThat(action.password, `is`(nullValue()))
     }
@@ -549,7 +546,7 @@ public class NextActionMapperTest {
 
     @Test
     public fun testConfirmSignupPasskeyIsNullWhenAFieldOfANestedObjectIsMissing() {
-        val nested = mapOf("rp" to "name", "user" to "displayName")
+        val nested = listOf("rp" to "id", "rp" to "name", "user" to "id", "user" to "name", "user" to "displayName")
         for ((key, field) in nested) {
             val options = creationOptions()
             options[key] = (options[key] as Map<*, *>).filterKeys { it != field }
@@ -614,7 +611,7 @@ public class NextActionMapperTest {
 
         val action = confirmOffer(mapOf("authn_params_public_key" to options))
 
-        assertThat(action.passkey!!.options.pubKeyCredParams, `is`(listOf(PublicKeyCredentialParameter("public-key", -257))))
+        assertThat(action.passkey!!.options.pubKeyCredParams, `is`(listOf(PasskeyCreationOptions.PublicKeyCredentialParameter("public-key", -257))))
     }
 
     @Test
@@ -630,7 +627,7 @@ public class NextActionMapperTest {
 
         val selection = confirmOffer(mapOf("authn_params_public_key" to options)).passkey!!.options.authenticatorSelection
 
-        assertThat(selection, `is`(AuthenticatorSelection(null, null)))
+        assertThat(selection, `is`(PasskeyCreationOptions.AuthenticatorSelection(null, null)))
     }
 
     @Test
@@ -641,7 +638,7 @@ public class NextActionMapperTest {
 
         val selection = confirmOffer(mapOf("authn_params_public_key" to options)).passkey!!.options.authenticatorSelection
 
-        assertThat(selection, `is`(AuthenticatorSelection(null, null)))
+        assertThat(selection, `is`(PasskeyCreationOptions.AuthenticatorSelection(null, null)))
     }
 
     @Test

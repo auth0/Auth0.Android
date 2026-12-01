@@ -11,6 +11,9 @@ public enum class CredentialRequirement {
     /** The credential can be set up, or skipped. */
     OPTIONAL,
 
-    /** The account can't be created without this credential. */
+    /**
+     * The account needs this credential. A required password can be replaced by a passkey, see
+     * [NextAction.ConfirmSignup].
+     */
     REQUIRED
 }

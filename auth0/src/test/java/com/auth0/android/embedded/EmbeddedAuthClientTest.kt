@@ -2151,6 +2151,19 @@ public class EmbeddedAuthClientTest {
     }
 
     @Test
+    public fun `the confirm offer keeps whole numbers in the request json for Credential Manager`(): Unit = runTest {
+        val confirm = reachConfirm(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSKEY)
+
+        val json = confirm.passkey!!.requestJson
+
+        assertThat(json, containsString("\"timeout\":900000"))
+        assertThat(json, containsString("\"alg\":-8"))
+        assertThat(json, containsString("\"alg\":-7"))
+        assertThat(json, containsString("\"alg\":-257"))
+        assertThat(json, not(containsString(".0")))
+    }
+
+    @Test
     public fun `after a rejected passkey the user can finish with a password instead`(): Unit = runTest {
         reachConfirm(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSWORD_AND_PASSKEY)
         mockAPI.willReturnPasskeyRegistrationFailed(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSWORD_AND_PASSKEY)

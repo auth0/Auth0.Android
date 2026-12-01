@@ -1,12 +1,8 @@
 package com.auth0.android.embedded.authorize
 
 import android.util.Log
-import com.auth0.android.embedded.passkey.AuthenticatorSelection
 import com.auth0.android.embedded.passkey.PasskeyCreationOptions
 import com.auth0.android.embedded.passkey.PasskeyRequestOptions
-import com.auth0.android.embedded.passkey.PasskeyUser
-import com.auth0.android.embedded.passkey.PublicKeyCredentialParameter
-import com.auth0.android.embedded.passkey.RelyingParty
 import com.auth0.android.embedded.passkey.ResidentKey
 import com.auth0.android.embedded.passkey.SignupPasskey
 import com.auth0.android.embedded.passkey.UserVerification
@@ -199,10 +195,10 @@ private fun Map<String, Any>.toSignupPasskey(): SignupPasskey? {
     val challenge = params[CHALLENGE_KEY] as? String ?: return invalid(CHALLENGE_KEY)
     val timeout = (params[TIMEOUT_KEY] as? Number)?.toWholeLong() ?: return invalid(TIMEOUT_KEY)
     val rp = (params[RP_KEY] as? Map<*, *>)?.let { map ->
-        RelyingParty(map[ID_KEY] as? String ?: return invalid(RP_KEY), map[NAME_KEY] as? String ?: return invalid(RP_KEY))
+        PasskeyCreationOptions.RelyingParty(map[ID_KEY] as? String ?: return invalid(RP_KEY), map[NAME_KEY] as? String ?: return invalid(RP_KEY))
     } ?: return invalid(RP_KEY)
     val user = (params[USER_KEY] as? Map<*, *>)?.let { map ->
-        PasskeyUser(
+        PasskeyCreationOptions.PasskeyUser(
             map[ID_KEY] as? String ?: return invalid(USER_KEY),
             map[NAME_KEY] as? String ?: return invalid(USER_KEY),
             map[DISPLAY_NAME_KEY] as? String ?: return invalid(USER_KEY)
@@ -213,12 +209,12 @@ private fun Map<String, Any>.toSignupPasskey(): SignupPasskey? {
         ?.mapNotNull { map ->
             val type = map[TYPE_KEY] as? String
             val alg = (map[ALG_KEY] as? Number)?.toWholeInt()
-            if (type == PUBLIC_KEY_TYPE && alg != null) PublicKeyCredentialParameter(type, alg) else null
+            if (type == PUBLIC_KEY_TYPE && alg != null) PasskeyCreationOptions.PublicKeyCredentialParameter(type, alg) else null
         }
         ?.takeIf { it.isNotEmpty() }
         ?: return invalid(PUB_KEY_CRED_PARAMS_KEY)
     val selection = (params[AUTHENTICATOR_SELECTION_KEY] as? Map<*, *>)?.let { map ->
-        AuthenticatorSelection(
+        PasskeyCreationOptions.AuthenticatorSelection(
             ResidentKey.fromValue(map[RESIDENT_KEY_KEY] as? String),
             UserVerification.fromValue(map[USER_VERIFICATION_KEY] as? String)
         )

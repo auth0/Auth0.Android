@@ -366,8 +366,10 @@ public class EmbeddedAuthClient private constructor(
      * On success, it yields the [Credentials]. If the server rejects the passkey, the request completes
      * through [EmbeddedAuthException] with
      * [EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED], and a new
-     * [NextAction.ConfirmSignup] that offers the same passkey options: create a passkey again, or finish
-     * with a password or, when the password isn't required, without a credential. If the server requires further steps,
+     * [NextAction.ConfirmSignup] that offers the same passkey options. Create a passkey again, or send the one
+     * already created once more, or finish with a password or, when the password isn't required, without a
+     * credential. On a custom database connection, a rejected passkey ends the flow with the terminal
+     * [EmbeddedAuthError.InvalidRequest] instead. If the server requires further steps,
      * [EmbeddedAuthError.InsufficientAuthorization.nextActions] carry them. If the account can't be created,
      * the request completes with the terminal [EmbeddedAuthError.InvalidRequest]; start a new flow with
      * [authorize].
@@ -375,7 +377,9 @@ public class EmbeddedAuthClient private constructor(
      * A registration that doesn't match the server's schema completes with [EmbeddedAuthError.InvalidInput]
      * without sending a request; the flow is unchanged. With no flow in progress it completes with
      * [EmbeddedAuthError.NoActiveSession].
+     *
      */
+    @JvmName("confirmSignupWithPasskey")
     public fun confirmSignup(registration: PasskeyRegistration): Request<Credentials, EmbeddedAuthException> {
         if (transactionState?.authSession == null) return noActiveSession()
         val passkey = try {
