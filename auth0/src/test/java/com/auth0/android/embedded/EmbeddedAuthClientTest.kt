@@ -2167,8 +2167,11 @@ public class EmbeddedAuthClientTest {
     public fun `after a rejected passkey the user can finish with a password instead`(): Unit = runTest {
         reachConfirm(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSWORD_AND_PASSKEY)
         mockAPI.willReturnPasskeyRegistrationFailed(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSWORD_AND_PASSKEY)
-        assertEmbeddedErrorSuspending { client.confirmSignup(PasskeyRegistration(registrationJson())).await() }
+        val error = assertEmbeddedErrorSuspending { client.confirmSignup(PasskeyRegistration(registrationJson())).await() }
         mockAPI.takeRequest()
+        val reoffered = error.nextActions[0] as NextAction.ConfirmSignup
+        assertThat(reoffered.password!!.required, `is`(true))
+        assertThat(reoffered.passkey, `is`(notNullValue()))
         mockAPI.willReturnAuthorizeCode()
         mockAPI.willReturnTokens()
 
@@ -2177,6 +2180,19 @@ public class EmbeddedAuthClientTest {
         val body = bodyOf(mockAPI.takeRequest())
         assertThat(body.getString("password"), `is`("Pa55word1"))
         assertThat(body.has("passkey"), `is`(false))
+    }
+
+    @Test
+    public fun `confirmSignup with a passkey surfaces an account that could not be created as InvalidRequest and clears the session`(): Unit = runTest {
+        reachConfirm(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSKEY)
+        mockAPI.willReturnAccountNotCreated()
+
+        val error = assertEmbeddedErrorSuspending { client.confirmSignup(PasskeyRegistration(registrationJson())).await() }
+        mockAPI.takeRequest()
+
+        assertThat(error.error, `is`(EmbeddedAuthError.InvalidRequest))
+        val after = assertEmbeddedErrorSuspending { client.confirmSignup(PasskeyRegistration(registrationJson())).await() }
+        assertThat(after.error, `is`(EmbeddedAuthError.NoActiveSession))
     }
 
     @Test

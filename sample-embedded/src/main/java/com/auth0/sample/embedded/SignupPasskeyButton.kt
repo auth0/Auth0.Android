@@ -58,16 +58,21 @@ internal fun SignupPasskeyButton(
                 errorRes = null
                 inProgress = true
                 scope.launch {
-                    errorRes = try {
-                        onRegistration(requestPasskeyRegistration(context, requestJson))
-                        null
+                    val registration = try {
+                        requestPasskeyRegistration(context, requestJson)
                     } catch (e: CreateCredentialCancellationException) {
                         null
                     } catch (e: CreateCredentialException) {
                         Log.e(TAG, "Creating the passkey failed: ${e.type}: ${e.errorMessage}", e)
-                        R.string.error_create_passkey_failed
+                        errorRes = R.string.error_create_passkey_failed
+                        null
+                    } catch (e: IllegalArgumentException) {
+                        Log.e(TAG, "The passkey request was rejected: ${e.message}", e)
+                        errorRes = R.string.error_create_passkey_failed
+                        null
                     }
                     inProgress = false
+                    registration?.let(onRegistration)
                 }
             },
             enabled = !inProgress,

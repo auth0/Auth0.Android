@@ -90,8 +90,7 @@ embedded.confirmSignup().await()           // neither, when no password is requi
 
 - **A rejected passkey keeps the flow open.** `PASSKEY_REGISTRATION_FAILED` comes back with the same passkey options. You
   can create a passkey again, or send the one you already created once more. Or choose another way to finish: a password,
-  or neither when no password is required. On a custom database connection, a rejected passkey ends the flow instead, with
-  the terminal `EmbeddedAuthError.InvalidRequest`.
+  or neither when no password is required.
 - **The SDK sends only the fields the server accepts** from `registrationResponseJson`. A result that doesn't match is
   rejected locally with `EmbeddedAuthError.InvalidInput`, nothing is sent and the flow is unchanged. With no flow in
   progress, the call completes with `EmbeddedAuthError.NoActiveSession`, whatever the JSON holds.
