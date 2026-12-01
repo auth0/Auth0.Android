@@ -45,8 +45,9 @@ public sealed interface EmbeddedAuthError {
 
             /**
              * The server rejected the passkey created at signup. The new [NextAction.ConfirmSignup] offers the same
-             * passkey options: create a passkey again or send the one already created once more, or finish with a
-             * password or, when none is required, without a credential.
+             * passkey options. Remove the rejected passkey from the device with Credential Manager's
+             * `SignalUnknownCredentialRequest`, then create a new passkey to retry, or finish with a password or,
+             * when none is required, without a credential.
              */
             PASSKEY_REGISTRATION_FAILED,
 

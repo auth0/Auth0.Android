@@ -72,8 +72,8 @@ try {
     val error = e.error as? EmbeddedAuthError.InsufficientAuthorization ?: throw e
     when (error.reason) {
         EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED -> {
-            /* error.nextActions has ConfirmSignup again with the same options: create a passkey again (step 3) or
-               resend the same one, and call confirmSignup again, or choose the password with confirmSignup(password),
+            /* error.nextActions has ConfirmSignup again with the same options: remove the rejected passkey, then create
+               a new one (step 3) and call confirmSignup again, or choose the password with confirmSignup(password),
                or neither with confirmSignup() when no password is required */
         }
         else -> { /* the tenant requires more steps: continue with error.nextActions */ }
@@ -88,14 +88,14 @@ embedded.confirmSignup(password).await()   // the password choice
 embedded.confirmSignup().await()           // neither, when no password is required
 ```
 
-- **A rejected passkey keeps the flow open.** `PASSKEY_REGISTRATION_FAILED` comes back with the same passkey options. You
-  can create a passkey again, or send the one you already created once more. Or choose another way to finish: a password,
-  or neither when no password is required.
+- **A rejected passkey keeps the flow open.** `PASSKEY_REGISTRATION_FAILED` comes back with new passkey options. Create
+  a new passkey to retry, or choose another way to finish: a password, or neither when no password is required.
 - **The SDK sends only the fields the server accepts** from `registrationResponseJson`. A result that doesn't match is
   rejected locally with `EmbeddedAuthError.InvalidInput`, nothing is sent and the flow is unchanged. With no flow in
   progress, the call completes with `EmbeddedAuthError.NoActiveSession`, whatever the JSON holds.
-- **A passkey stays on the device if the signup then fails** for another reason, for example the account can't be created
-  (`EmbeddedAuthError.InvalidRequest`, which ends the flow). The app can't remove it.
+- **Remove the passkey if the request fails.** The passkey is created on the device before the server sees it, so on any
+  error it stays there. Remove it with Credential Manager's `SignalUnknownCredentialRequest` (androidx.credentials 1.6.0
+  or later) before retrying, and create a new passkey for the retry.
 - **In Java, the passkey version is called `confirmSignupWithPasskey`**, so `confirmSignup(null)` and `confirmSignup()`
   keep working as before.
 
