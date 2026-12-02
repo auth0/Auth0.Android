@@ -44,10 +44,10 @@ public sealed interface EmbeddedAuthError {
             INVALID_PASSWORD,
 
             /**
-             * The server rejected the passkey created at signup. The new [NextAction.ConfirmSignup] offers the same
-             * passkey options. Remove the rejected passkey from the device with Credential Manager's
-             * `SignalUnknownCredentialRequest`, then create a new passkey to retry, or finish with a password or,
-             * when none is required, without a credential.
+             * The server rejected the passkey created at signup. The new [NextAction.ConfirmSignup] offers new
+             * passkey options with a new challenge. Remove the rejected passkey from the device with Credential
+             * Manager's `SignalUnknownCredentialRequest`, then create a new passkey from the new options to retry,
+             * or finish with a password or, when none is required, without a credential.
              */
             PASSKEY_REGISTRATION_FAILED,
 

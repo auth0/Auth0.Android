@@ -2134,16 +2134,18 @@ public class EmbeddedAuthClientTest {
     }
 
     @Test
-    public fun `passkey_registration_failed re-offers the same passkey options and rotates the session`(): Unit = runTest {
+    public fun `passkey_registration_failed offers the new passkey options and rotates the session`(): Unit = runTest {
         reachConfirm(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSKEY)
-        mockAPI.willReturnPasskeyRegistrationFailed()
+        mockAPI.willReturnPasskeyRegistrationFailed(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSKEY_FRESH)
 
         val error = assertEmbeddedErrorSuspending { client.confirmSignup(PasskeyRegistration(registrationJson())).await() }
         mockAPI.takeRequest()
 
         val failure = error.error as EmbeddedAuthError.InsufficientAuthorization
         assertThat(failure.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED))
-        assertThat((failure.nextActions[0] as NextAction.ConfirmSignup).passkey!!.options.challenge, `is`("Y3JlYXRl"))
+        val passkey = (failure.nextActions[0] as NextAction.ConfirmSignup).passkey!!
+        assertThat(passkey.options.challenge, `is`("bmV3LWNoYWxsZW5nZQ"))
+        assertThat(passkey.requestJson, containsString("bmV3LWNoYWxsZW5nZQ"))
         mockAPI.willReturnAuthorizeCode()
         mockAPI.willReturnTokens()
         client.confirmSignup(PasskeyRegistration(registrationJson())).await()

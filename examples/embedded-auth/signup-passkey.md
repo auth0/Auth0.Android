@@ -72,8 +72,8 @@ try {
     val error = e.error as? EmbeddedAuthError.InsufficientAuthorization ?: throw e
     when (error.reason) {
         EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED -> {
-            /* error.nextActions has ConfirmSignup again with the same options: remove the rejected passkey, then create
-               a new one (step 3) and call confirmSignup again, or choose the password with confirmSignup(password),
+            /* error.nextActions has ConfirmSignup again with new options and a new challenge: remove the rejected
+               passkey, then create a new one from the new options (step 3) and call confirmSignup again, or choose the password with confirmSignup(password),
                or neither with confirmSignup() when no password is required */
         }
         else -> { /* the tenant requires more steps: continue with error.nextActions */ }
@@ -88,8 +88,9 @@ embedded.confirmSignup(password).await()   // the password choice
 embedded.confirmSignup().await()           // neither, when no password is required
 ```
 
-- **A rejected passkey keeps the flow open.** `PASSKEY_REGISTRATION_FAILED` comes back with new passkey options. Create
-  a new passkey to retry, or choose another way to finish: a password, or neither when no password is required.
+- **A rejected passkey keeps the flow open.** `PASSKEY_REGISTRATION_FAILED` comes back with new passkey options and a new
+  challenge. Create a new passkey from the latest `ConfirmSignup.passkey` to retry, or choose another way to finish: a
+  password, or neither when no password is required. A passkey created from earlier options can't be sent again.
 - **The SDK sends only the fields the server accepts** from `registrationResponseJson`. A result that doesn't match is
   rejected locally with `EmbeddedAuthError.InvalidInput`, nothing is sent and the flow is unchanged. With no flow in
   progress, the call completes with `EmbeddedAuthError.NoActiveSession`, whatever the JSON holds.

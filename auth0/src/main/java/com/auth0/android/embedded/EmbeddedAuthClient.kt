@@ -366,13 +366,15 @@ public class EmbeddedAuthClient private constructor(
      * On success, it yields the [Credentials]. If the server rejects the passkey, the request completes
      * through [EmbeddedAuthException] with
      * [EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED], and a new
-     * [NextAction.ConfirmSignup] that offers the same passkey options. Create a new passkey to retry, or finish
-     * with a password or, when the password isn't required, without a credential. If the server requires further steps, [EmbeddedAuthError.InsufficientAuthorization.nextActions]
-     * carry them. If the account can't be created, the request completes with the terminal error ;
+     * [NextAction.ConfirmSignup] with new passkey options and a new challenge. Create a new passkey from them to
+     * retry, or finish with a password or, when the password isn't required, without a credential. If the server
+     * requires further steps, [EmbeddedAuthError.InsufficientAuthorization.nextActions] carry them. If the account
+     * can't be created, the request completes with the terminal error ;
      * start a new flow with [authorize].
      *
      * If the request fails with any error, the passkey already created stays on the device. Remove it with
-     * Credential Manager's `SignalUnknownCredentialRequest` before retrying, and create a new passkey for the retry.
+     * Credential Manager's `SignalUnknownCredentialRequest` before retrying, and create a new passkey for the retry
+     * from the latest [NextAction.ConfirmSignup.passkey].
      *
      * A registration that doesn't match the server's schema completes with [EmbeddedAuthError.InvalidInput]
      * without sending a request; the flow is unchanged. With no flow in progress it completes with

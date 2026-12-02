@@ -5,7 +5,10 @@ package com.auth0.android.embedded.passkey
  */
 @ConsistentCopyVisibility
 public data class PasskeyCreationOptions internal constructor(
-    /** The base64url-encoded challenge the authenticator signs. After a rejected passkey the server offers the same one again. */
+    /**
+     * The base64url-encoded challenge the authenticator signs. Use it for one attempt only: after an error the
+     * server offers a new one.
+     */
     public val challenge: String,
 
     /** How long, in milliseconds, the ceremony may take. */
