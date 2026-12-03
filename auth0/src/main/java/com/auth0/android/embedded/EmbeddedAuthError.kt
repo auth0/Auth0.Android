@@ -43,6 +43,14 @@ public sealed interface EmbeddedAuthError {
             /** The connection's password policy rejected the password. Retry with another one. */
             INVALID_PASSWORD,
 
+            /**
+             * The server rejected the passkey created at signup. The new [NextAction.ConfirmSignup] offers new
+             * passkey options with a new challenge. Remove the rejected passkey from the device with Credential
+             * Manager's `SignalUnknownCredentialRequest`, then create a new passkey from the new options to retry,
+             * or finish with a password or, when none is required, without a credential.
+             */
+            PASSKEY_REGISTRATION_FAILED,
+
             /** Authorization is pending (e.g., push notification awaiting user approval). Retry after a delay. */
             AUTHORIZATION_PENDING,
 
