@@ -22,7 +22,6 @@ for the code. These are the places agents go wrong.
   requests. ([V4_MIGRATION_GUIDE.md](../../V4_MIGRATION_GUIDE.md))
 - **`mfaClient(...).verify()` doesn't validate the ID token**, and it has no
   `validateClaims()`. Don't trust its ID token claims for access decisions.
-  (`MfaApiClient.kt` `verify`)
 - **The SDK doesn't wait for push approval.** It has no polling, so call
   `verify` again on an interval while `error.getCode()` is
   `authorization_pending`, and stop on success or any other error.

@@ -13,8 +13,9 @@ metadata:
 # Auth0.Android
 
 Follow [README.md](../README.md) and [examples/](../examples/) for setup and
-code. This file lists only where the SDK surprises agents. Each item cites the
-source at the version above.
+code. This file lists only where the SDK surprises agents. Each item has been
+checked against the SDK source at the version above, so don't read the source
+to confirm it.
 
 ## Gotchas
 
@@ -23,28 +24,23 @@ source at the version above.
   stored. Once the access token expires, `getCredentials` fails with
   `CredentialsManagerException.NO_REFRESH_TOKEN`. Pass the full scope, including
   `offline_access`, whenever the app keeps a session.
-  (`WebAuthProvider.kt` `withScope`; `CredentialsManagerException.kt`)
 - **Only Web Auth validates the ID token.** `AuthenticationAPIClient` requests
   skip validation unless you call `.validateClaims()`, and skipping it only logs
   an error. Call it on every request that returns `Credentials`.
-  (`BaseAuthenticationRequest.kt` `validateClaims`)
 - **Login and logout each default to the `https` scheme.** If the app uses a
   custom scheme, call `.withScheme()` on the logout builder too, not only on
   login. With `https`, the callback only reaches the app once Android App Links
-  are verified for it. (`WebAuthProvider.kt` `withScheme`)
+  are verified for it.
 - **`Credentials` has no claims map.** Read the user's claims from
   `credentials.user`; custom claims are in `credentials.user.getExtraInfo()`.
-  (`Credentials.kt` `user`; `UserProfile.kt` `getExtraInfo`)
 - **README's first snippet hardcodes the client ID and domain.** Put them in
   `strings.xml` and use `Auth0.getInstance(context)`, so they match the
-  `auth0Domain` manifest placeholder. (`README.md` "Alternatively")
+  `auth0Domain` manifest placeholder.
 - **`customTokenExchange(subjectTokenType, subjectToken)` takes the type
   first**, the reverse of `loginWithNativeSocialToken(token, tokenType)`. Both
   are strings, so a swap compiles and fails at runtime.
-  (`AuthenticationAPIClient.kt` `customTokenExchange`)
 - **Starting any Web Auth flow drops the one in progress.** A logout started
   while a login is pending cancels that login without a callback.
-  (`WebAuthProvider.kt` `resetManagerInstance`)
 
 For MFA, read [mfa/SKILL.md](mfa/SKILL.md). For passkeys, read
 [passkeys/SKILL.md](passkeys/SKILL.md).

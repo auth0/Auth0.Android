@@ -19,17 +19,15 @@ These are the places agents go wrong.
 - **The app adds the passkey dependencies itself.** The SDK doesn't depend on
   `androidx.credentials`, and its Gson isn't exposed, so add
   `androidx.credentials:credentials`, `androidx.credentials:credentials-play-services-auth`
-  and `com.google.code.gson:gson` to the app module. (`auth0/build.gradle`)
+  and `com.google.code.gson:gson` to the app module.
 - **`signupWithPasskey` returns a challenge, not credentials.** The credentials
   come from the later `signinWithPasskey` call, which needs `.validateClaims()`.
-  (`AuthenticationAPIClient.kt` `signupWithPasskey`)
 - **Enrolling a passkey for a signed-in user needs a My Account API token.**
   `MyAccountAPIClient(auth0, accessToken)` accepts any token, but the API needs
   one issued for `https://{domain}/me/`. Get it with
   `credentialsManager.getApiCredentials("https://{domain}/me/", ...)`, which
   needs a refresh token, so login must request `offline_access`.
-  ([My Account API](https://auth0.com/docs/manage-users/my-account-api);
-  `CredentialsManager.kt` `getApiCredentials`)
+  ([My Account API](https://auth0.com/docs/manage-users/my-account-api))
 
 ## Verify
 
