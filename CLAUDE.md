@@ -138,4 +138,4 @@ See [references/docs-update.md](references/docs-update.md) for the full code-to-
 
 ## Agent Skills
 
-For task-specific integration guidance (setup, login, credentials, MFA, passkeys, organizations, custom token exchange), read [`skills/SKILL.md`](skills/SKILL.md) and its sub-skills. They are not packaged in the AAR; consumers read them from the GitHub repo (`auth0/Auth0.Android`, `skills/`). Keep them in sync with `README.md` and `examples/` when public API changes.
+For the integration gotchas (login, credentials, MFA, passkeys), read [`skills/SKILL.md`](skills/SKILL.md) and its sub-skills. They are not packaged in the AAR; consumers read them from the GitHub repo (`auth0/Auth0.Android`, `skills/`). Keep them in sync with `README.md` and `examples/` when public API changes.
