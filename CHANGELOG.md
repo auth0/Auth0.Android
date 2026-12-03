@@ -1,5 +1,12 @@
 # Change Log
 
+## [5.0.0-beta.5](https://github.com/auth0/Auth0.Android/tree/5.0.0-beta.5) (2026-12-03)
+[Full Changelog](https://github.com/auth0/Auth0.Android/compare/5.0.0-beta.4...5.0.0-beta.5)
+
+**Added**
+- feat(embedded): add passkey signup to the embedded flow  [\#1150](https://github.com/auth0/Auth0.Android/pull/1150) ([pmathew92](https://github.com/pmathew92))
+- feat(embedded): add PKCE (S256) to the embedded authorize flow  [\#1141](https://github.com/auth0/Auth0.Android/pull/1141) ([pmathew92](https://github.com/pmathew92))
+
 ## [5.0.0-beta.4](https://github.com/auth0/Auth0.Android/tree/5.0.0-beta.4) (2026-11-24)
 [Full Changelog](https://github.com/auth0/Auth0.Android/compare/5.0.0-beta.3...5.0.0-beta.4)
 
