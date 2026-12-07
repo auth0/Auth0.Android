@@ -5,6 +5,7 @@ import com.auth0.android.dpop.DPoPUtil
 import com.auth0.android.request.internal.GsonProvider
 import com.google.gson.Gson
 import okhttp3.Call
+import okhttp3.Dns
 import okhttp3.Headers
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.HttpUrl
@@ -13,8 +14,10 @@ import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.logging.HttpLoggingInterceptor
+import okio.BufferedSink
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLSocketFactory
@@ -70,6 +73,7 @@ public class DefaultClient private constructor(
         private var gson: Gson = GsonProvider.gson
         private var sslSocketFactory: SSLSocketFactory? = null
         private var trustManager: X509TrustManager? = null
+        private var dns: Dns? = null
 
         /**
          * Sets the connection timeout, in seconds. Default is 10 seconds.
@@ -127,6 +131,9 @@ public class DefaultClient private constructor(
             this.trustManager = trustManager
         }
 
+        @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+        internal fun dns(dns: Dns): Builder = apply { this.dns = dns }
+
         /**
          * Builds a new [DefaultClient] instance with the configured options.
          */
@@ -155,6 +162,7 @@ public class DefaultClient private constructor(
             if (ssl != null && tm != null) {
                 okBuilder.sslSocketFactory(ssl, tm)
             }
+            dns?.let { okBuilder.dns(it) }
 
             return DefaultClient(defaultHeaders, gson, okBuilder)
         }
@@ -223,6 +231,7 @@ public class DefaultClient private constructor(
     private fun prepareCall(url: HttpUrl, options: RequestOptions): Call {
         val requestBuilder = Request.Builder()
         val urlBuilder = url.newBuilder()
+        val headers = defaultHeaders.plus(options.headers).toHeaders()
 
         when (options.method) {
             is HttpMethod.GET -> {
@@ -235,17 +244,19 @@ public class DefaultClient private constructor(
             else -> {
                 // add parameters as body
                 val body = gson.toJson(options.parameters).toRequestBody(APPLICATION_JSON_UTF8)
-                requestBuilder.method(options.method.toString(), body)
+                requestBuilder.method(
+                    options.method.toString(),
+                    if (isDPoPRequest(headers)) body.toOneShot() else body
+                )
             }
         }
-        val headers = defaultHeaders.plus(options.headers).toHeaders()
         val request = requestBuilder
             .url(urlBuilder.build())
             .headers(headers)
             .build()
 
-        // Use non-retryable client for DPoP requests
-        val client = if (shouldUseNonRetryableClient(headers)) {
+        // Use non-retryable client for DPoP requests without a body
+        val client = if (shouldUseNonRetryableClient(request)) {
             nonRetryableOkHttpClient
         } else {
             okHttpClient
@@ -257,18 +268,34 @@ public class DefaultClient private constructor(
     /**
      * Determines if the request should use the non-retryable OkHttpClient.
      * Returns true for:
-     * 1. Requests with DPoP header
+     * 1. Requests with DPoP header and no body. A DPoP request with a body gets a one-shot body
+     *    instead, so OkHttp can still try the next IP address when it fails to connect, but
+     *    never sends the request twice.
      */
-    private fun shouldUseNonRetryableClient(
-        headers: Headers
-    ): Boolean {
+    private fun shouldUseNonRetryableClient(request: Request): Boolean {
+        return isDPoPRequest(request.headers) && request.body == null
+    }
+
+    private fun isDPoPRequest(headers: Headers): Boolean {
         return headers[DPoPUtil.DPOP_HEADER] != null
+    }
+
+    // OkHttp doesn't resend a one-shot body once it started sending it, and doesn't follow up
+    // with a request that sends the body again (a 307 or 308 redirect, a 503 with Retry-After: 0).
+    private fun RequestBody.toOneShot(): RequestBody {
+        val body = this
+        return object : RequestBody() {
+            override fun contentType(): MediaType? = body.contentType()
+            override fun contentLength(): Long = body.contentLength()
+            override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+            override fun isOneShot(): Boolean = true
+        }
     }
 
     init {
         okHttpClient = okHttpClientBuilder.build()
 
-        // Non-retryable client for DPoP requests — inherits all configuration
+        // Non-retryable client for DPoP requests without a body — inherits all configuration
         nonRetryableOkHttpClient = okHttpClient.newBuilder()
             .retryOnConnectionFailure(false)
             .build()

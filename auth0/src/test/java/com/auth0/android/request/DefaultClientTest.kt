@@ -1,26 +1,39 @@
 package com.auth0.android.request
 
 import android.net.Uri
+import com.auth0.android.dpop.DPoP
+import com.auth0.android.dpop.DPoPKeyStore
+import com.auth0.android.dpop.DPoPUtil
+import com.auth0.android.dpop.FakeECPrivateKey
+import com.auth0.android.dpop.FakeECPublicKey
 import com.auth0.android.util.SSLTestUtils
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import okhttp3.Dns
 import okhttp3.Interceptor
 import okhttp3.logging.HttpLoggingInterceptor
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.hamcrest.CoreMatchers.*
 import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers.hasSize
 import org.hamcrest.collection.IsMapContaining.hasEntry
 import org.hamcrest.collection.IsMapWithSize.anEmptyMap
 import org.junit.After
+import org.junit.Assert
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.nio.charset.StandardCharsets
 import java.util.stream.Collectors
 
@@ -51,6 +64,8 @@ public class DefaultClientTest {
     @After
     public fun tearDown() {
         mockServer.shutdown()
+        DPoPUtil.keyStore = DPoPKeyStore()
+        DPoP._auth0Nonce.set(null)
     }
 
     @Test
@@ -272,6 +287,113 @@ public class DefaultClientTest {
         )
     }
 
+    @Test
+    public fun shouldTryNextAddressForDPoPRequestWhenFirstAddressFails() {
+        // The server listens on localhost. Nothing listens on the other loopback address,
+        // which comes first, like a broken IPv6 route.
+        val localhost = InetAddress.getByName("localhost")
+        val unused = InetAddress.getByName(if (localhost is Inet6Address) "127.0.0.1" else "::1")
+        val dns = object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> = listOf(unused, localhost)
+        }
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+
+        val response = executeRequest(
+            HttpMethod.POST,
+            createDefaultClientForTest(mapOf(), dns),
+            requestHeaders = mutableMapOf("DPoP" to "proof")
+        )
+
+        responseAssertions(response, STATUS_SUCCESS, JSON_OK)
+        assertThat(mockServer.requestCount, equalTo(1))
+    }
+
+    @Test
+    public fun shouldNotResendDPoPPostRequestWhenConnectionFailsAfterSending() {
+        // The first request leaves a pooled connection. OkHttp would retry a failed request on it.
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+        mockServer.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+        executeRequest(HttpMethod.POST, requestHeaders = mutableMapOf("DPoP" to "proof"))
+            .body.use { it.readBytes() }
+
+        Assert.assertThrows(IOException::class.java) {
+            executeRequest(HttpMethod.POST, requestHeaders = mutableMapOf("DPoP" to "proof"))
+        }
+        assertThat(mockServer.requestCount, equalTo(2))
+    }
+
+    @Test
+    public fun shouldNotResendDPoPPostRequestOnServiceUnavailableWithZeroRetryAfter() {
+        mockServer.enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "0"))
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+
+        val response = executeRequest(
+            HttpMethod.POST,
+            requestHeaders = mutableMapOf("DPoP" to "proof")
+        )
+
+        assertThat(response.statusCode, equalTo(503))
+        assertThat(mockServer.requestCount, equalTo(1))
+    }
+
+    @Test
+    public fun shouldNotFollowRedirectThatResendsDPoPPostRequest() {
+        mockServer.enqueue(MockResponse().setResponseCode(307).setHeader("Location", URL_PATH))
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+
+        val response = executeRequest(
+            HttpMethod.POST,
+            requestHeaders = mutableMapOf("DPoP" to "proof")
+        )
+
+        assertThat(response.statusCode, equalTo(307))
+        assertThat(mockServer.requestCount, equalTo(1))
+    }
+
+    @Test
+    public fun shouldRetryDPoPPostRequestWithNewProofWhenNonceIsRequired() {
+        val mockKeyStore = mock<DPoPKeyStore>()
+        whenever(mockKeyStore.hasKeyPair()).thenReturn(true)
+        whenever(mockKeyStore.getKeyPair()).thenReturn(Pair(FakeECPrivateKey(), FakeECPublicKey()))
+        DPoPUtil.keyStore = mockKeyStore
+        mockServer.enqueue(
+            MockResponse()
+                .setResponseCode(400)
+                .setHeader("content-type", "application/json")
+                .setHeader("DPoP-Nonce", "server-nonce")
+                .setBody("""{"error":"use_dpop_nonce"}""")
+        )
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+
+        val response = executeRequest(
+            HttpMethod.POST,
+            requestHeaders = mutableMapOf("DPoP" to "proof")
+        )
+
+        responseAssertions(response, STATUS_SUCCESS, JSON_OK)
+        assertThat(mockServer.requestCount, equalTo(2))
+        mockServer.takeRequest()
+        val retriedRequest = mockServer.takeRequest()
+        assertThat(retriedRequest.getHeader("DPoP"), not(equalTo("proof")))
+        assertThat(retriedRequest.bodyFromJson(), hasEntry("customer", "john-doe"))
+    }
+
+    @Test
+    public fun shouldNotResendDPoPGetRequestWhenConnectionFailsAfterSending() {
+        // The first request leaves a pooled connection. OkHttp would retry a failed request on it.
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+        mockServer.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+        executeRequest(HttpMethod.GET, requestHeaders = mutableMapOf("DPoP" to "proof"))
+            .body.use { it.readBytes() }
+
+        Assert.assertThrows(IOException::class.java) {
+            executeRequest(HttpMethod.GET, requestHeaders = mutableMapOf("DPoP" to "proof"))
+        }
+        assertThat(mockServer.requestCount, equalTo(2))
+    }
+
     //Helper methods
     private fun requestAssertions(
         request: RecordedRequest,
@@ -356,7 +478,10 @@ public class DefaultClientTest {
         return gson.fromJson(text, mapType)
     }
 
-    private fun createDefaultClientForTest(defaultHeaders: Map<String, String>): DefaultClient {
+    private fun createDefaultClientForTest(
+        defaultHeaders: Map<String, String>,
+        dns: Dns = Dns.SYSTEM
+    ): DefaultClient {
         return DefaultClient.Builder()
             .connectTimeout(10)
             .readTimeout(10)
@@ -367,6 +492,7 @@ public class DefaultClientTest {
                 SSLTestUtils.clientCertificates.sslSocketFactory(),
                 SSLTestUtils.clientCertificates.trustManager
             )
+            .dns(dns)
             .build()
     }
 
