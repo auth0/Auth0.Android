@@ -19,6 +19,8 @@ private const val ERROR_KEY = "error"
 private const val ERROR_DESCRIPTION_KEY = "error_description"
 private const val NEXT_KEY = "next"
 private const val AUTH_SESSION_KEY = "auth_session"
+private const val CUSTOM_ERROR_CODE_KEY = "custom_error_code"
+private const val CUSTOM_ERROR_MESSAGE_KEY = "custom_error_message"
 private const val DEFAULT_DESCRIPTION =
     "An error occurred when trying to authenticate with the server."
 
@@ -49,6 +51,8 @@ private const val PASSWORD_LEAKED = "password_leaked"
 private const val NO_NEXT_STEPS = "no_next_steps"
 private const val AUTHORIZATION_PENDING = "authorization_pending"
 private const val SLOW_DOWN = "slow_down"
+private const val VALIDATION_ERROR = "validation_error"
+private const val CUSTOM_FIELDS_MAX_SIZE_EXCEEDED = "custom_fields_max_size_exceeded"
 
 /** Parses the `200` body of `/e/authorize` into the code to exchange for tokens. */
 internal fun authorizeCodeAdapter(gson: Gson): JsonAdapter<AuthorizeCode> =
@@ -93,6 +97,8 @@ internal fun embeddedAuthErrorAdapter(): ErrorAdapter<EmbeddedAuthException> {
             val code = values[ERROR_KEY] as? String ?: Auth0Exception.UNKNOWN_ERROR
             val description = values[ERROR_DESCRIPTION_KEY] as? String ?: DEFAULT_DESCRIPTION
             val authSession = values[AUTH_SESSION_KEY] as? String
+            val customErrorCode = values[CUSTOM_ERROR_CODE_KEY] as? String
+            val customErrorMessage = values[CUSTOM_ERROR_MESSAGE_KEY] as? String
             @Suppress("UNCHECKED_CAST")
             val nextRaw = values[NEXT_KEY] as? List<Map<String, Any>> ?: emptyList()
 
@@ -139,7 +145,9 @@ internal fun embeddedAuthErrorAdapter(): ErrorAdapter<EmbeddedAuthException> {
                 description,
                 statusCode,
                 error = error,
-                authSession = authSession
+                authSession = authSession,
+                customErrorCode = customErrorCode,
+                customErrorMessage = customErrorMessage
             )
         }
 
@@ -155,6 +163,10 @@ internal fun embeddedAuthErrorAdapter(): ErrorAdapter<EmbeddedAuthException> {
             PASSWORD_NOT_ACCEPTED -> EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_NOT_ACCEPTED
             INVALID_PASSWORD -> EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PASSWORD
             PASSKEY_REGISTRATION_FAILED -> EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED
+            VALIDATION_ERROR -> EmbeddedAuthError.InsufficientAuthorization.Reason.VALIDATION_ERROR
+            CUSTOM_FIELDS_MAX_SIZE_EXCEEDED ->
+                EmbeddedAuthError.InsufficientAuthorization.Reason.CUSTOM_FIELDS_MAX_SIZE_EXCEEDED
+            PASSWORD_LEAKED -> EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_LEAKED
             AUTHORIZATION_PENDING ->
                 EmbeddedAuthError.InsufficientAuthorization.Reason.AUTHORIZATION_PENDING
             SLOW_DOWN -> EmbeddedAuthError.InsufficientAuthorization.Reason.SLOW_DOWN

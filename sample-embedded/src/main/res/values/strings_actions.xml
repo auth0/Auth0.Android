@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="error_validation_error">The details weren\'t accepted. Check them and try again.</string>
+    <string name="error_custom_fields_max_size_exceeded">The extra details are too large. Shorten them and try again.</string>
+    <string name="error_password_leaked">That password appeared in a data breach. Choose another one.</string>
+</resources>

@@ -132,7 +132,7 @@ public fun AuthorizeScreen(
                         ActionsSection(current.otherActions, viewModel)
                     }
                 }
-                is AuthorizeUiState.ActionsAvailable -> ActionsSection(current.actions, viewModel, current.reason)
+                is AuthorizeUiState.ActionsAvailable -> ActionsSection(current.actions, viewModel, current.reason, current.customMessage)
                 is AuthorizeUiState.Authenticated -> InfoCard(formatCredentials(current.credentials))
                 is AuthorizeUiState.Failed -> InfoCard(formatError(current.error))
                 is AuthorizeUiState.Message -> InfoCard(current.text)
@@ -156,10 +156,12 @@ private fun ActionsSection(
     actions: List<NextAction>,
     viewModel: EmbeddedViewModel,
     reason: EmbeddedAuthError.InsufficientAuthorization.Reason = EmbeddedAuthError.InsufficientAuthorization.Reason.NONE,
+    customMessage: String? = null,
 ) {
-    reason.messageRes()?.let {
+    val message = customMessage ?: reason.messageRes()?.let { stringResource(it) }
+    message?.let {
         Text(
-            text = stringResource(it),
+            text = it,
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -593,6 +595,7 @@ private fun formatError(error: EmbeddedAuthException): String = buildString {
     appendLine()
     appendLine("code:        ${error.code}")
     appendLine("description: ${error.description}")
+    error.customErrorMessage?.let { appendLine("message:     $it") }
     appendLine("HTTP status: ${error.statusCode}")
     // Surface the underlying cause chain — client-side parse errors hide here, not in code/description.
     var cause = error.cause
@@ -644,5 +647,8 @@ private fun EmbeddedAuthError.InsufficientAuthorization.Reason.messageRes(): Int
     EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_IDENTIFIER_OR_CODE -> R.string.error_invalid_identifier_or_code
     EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PASSKEY -> R.string.error_invalid_passkey
     EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED -> R.string.error_passkey_registration_failed
+    EmbeddedAuthError.InsufficientAuthorization.Reason.VALIDATION_ERROR -> R.string.error_validation_error
+    EmbeddedAuthError.InsufficientAuthorization.Reason.CUSTOM_FIELDS_MAX_SIZE_EXCEEDED -> R.string.error_custom_fields_max_size_exceeded
+    EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_LEAKED -> R.string.error_password_leaked
     else -> null
 }

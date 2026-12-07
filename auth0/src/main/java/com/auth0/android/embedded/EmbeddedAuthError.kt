@@ -51,6 +51,23 @@ public sealed interface EmbeddedAuthError {
              */
             PASSKEY_REGISTRATION_FAILED,
 
+            /**
+             * A pre-user-registration Action rejected the signup data. Read
+             * [EmbeddedAuthException.customErrorMessage], fix the input and call confirmSignup again.
+             */
+            VALIDATION_ERROR,
+
+            /**
+             * The custom signup fields exceeded a server limit. Call confirmSignup again with fewer or shorter
+             * fields.
+             */
+            CUSTOM_FIELDS_MAX_SIZE_EXCEEDED,
+
+            /**
+             * The signup password was found in a data breach. Call confirmSignup again with another password.
+             */
+            PASSWORD_LEAKED,
+
             /** Authorization is pending (e.g., push notification awaiting user approval). Retry after a delay. */
             AUTHORIZATION_PENDING,
 

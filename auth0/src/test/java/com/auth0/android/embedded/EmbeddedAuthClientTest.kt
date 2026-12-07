@@ -2432,6 +2432,336 @@ public class EmbeddedAuthClientTest {
         assertThat(error2.error, `is`(EmbeddedAuthError.NoActiveSession))
     }
 
+    // ── extensibility ───────────────────────────────────────────────────────────
+
+    @Test
+    public fun `adapter reads the custom error from access_denied`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAccessDeniedWithCustomError("denied", "blocked", "Your account is blocked.")
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.error, `is`(EmbeddedAuthError.AccessDenied))
+        assertThat(error.customErrorCode, `is`("blocked"))
+        assertThat(error.customErrorMessage, `is`("Your account is blocked."))
+    }
+
+    @Test
+    public fun `adapter reads a custom message without a code`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAccessDeniedWithCustomError("denied", null, "Your account is blocked.")
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.customErrorCode, `is`(nullValue()))
+        assertThat(error.customErrorMessage, `is`("Your account is blocked."))
+    }
+
+    @Test
+    public fun `adapter reads a custom code without a message`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAccessDeniedWithCustomError("validation_error", "bad_name", null)
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.customErrorCode, `is`("bad_name"))
+        assertThat(error.customErrorMessage, `is`(nullValue()))
+    }
+
+    @Test
+    public fun `adapter reads the custom error from insufficient_authorization`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnSignupRecoverableWithCustomError("validation_error", "bad_name", "Name is invalid.")
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.error is EmbeddedAuthError.InsufficientAuthorization, `is`(true))
+        assertThat(error.customErrorCode, `is`("bad_name"))
+        assertThat(error.customErrorMessage, `is`("Name is invalid."))
+    }
+
+    @Test
+    public fun `adapter leaves the custom error null when neither field is sent`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnNoNextSteps()
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.customErrorCode, `is`(nullValue()))
+        assertThat(error.customErrorMessage, `is`(nullValue()))
+    }
+
+    @Test
+    public fun `adapter ignores custom error values that are not strings`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAccessDeniedWithRawFields(""""custom_error_code": 5, "custom_error_message": true""")
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.customErrorCode, `is`(nullValue()))
+        assertThat(error.customErrorMessage, `is`(nullValue()))
+    }
+
+    @Test
+    public fun `a post-login validation_error is AccessDenied with the custom error`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAccessDeniedWithCustomError("validation_error", "bad_name", "Name is invalid.")
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.error, `is`(EmbeddedAuthError.AccessDenied))
+        assertThat(error.description, `is`("validation_error"))
+        assertThat(error.customErrorCode, `is`("bad_name"))
+        assertThat(error.customErrorMessage, `is`("Name is invalid."))
+    }
+
+    @Test
+    public fun `the custom error survives the re-offered confirm on a password-required connection`(): Unit = runTest {
+        establishSignupSession(EmbeddedAuthMockServer.NEXT_SIGNUP_EMAIL_PASSWORD_REQUIRED)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSWORD)
+        assertEmbeddedErrorSuspending { client.verifyOtp("123456", OtpType.OOB).await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnSignupRecoverableWithCustomError("validation_error", "bad_name", "Name is invalid.")
+
+        val error = assertEmbeddedErrorSuspending { client.confirmSignup("Pa55word1").await() }
+
+        assertThat(error.customErrorCode, `is`("bad_name"))
+        assertThat(error.customErrorMessage, `is`("Name is invalid."))
+        assertThat((error.nextActions[0] as NextAction.ConfirmSignup).password!!.required, `is`(true))
+    }
+
+    @Test
+    public fun `the custom error isn't in the exception message`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAccessDeniedWithCustomError("denied", "blocked", "Your account is blocked.")
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.message, `is`("denied"))
+        assertThat(error.toString().contains("Your account is blocked."), `is`(false))
+        assertThat(error.toString().contains("blocked"), `is`(false))
+    }
+
+    @Test
+    public fun `adapter maps insufficient_authorization + validation_error to reason VALIDATION_ERROR`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnSignupPasswordError("validation_error")
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        val failure = error.error as EmbeddedAuthError.InsufficientAuthorization
+        assertThat(failure.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.VALIDATION_ERROR))
+    }
+
+    @Test
+    public fun `adapter maps insufficient_authorization + custom_fields_max_size_exceeded to reason CUSTOM_FIELDS_MAX_SIZE_EXCEEDED`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnSignupPasswordError("custom_fields_max_size_exceeded")
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        val failure = error.error as EmbeddedAuthError.InsufficientAuthorization
+        assertThat(failure.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.CUSTOM_FIELDS_MAX_SIZE_EXCEEDED))
+    }
+
+    @Test
+    public fun `adapter maps insufficient_authorization + password_leaked to reason PASSWORD_LEAKED`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnSignupPasswordError("password_leaked")
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        val failure = error.error as EmbeddedAuthError.InsufficientAuthorization
+        assertThat(failure.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_LEAKED))
+    }
+
+    @Test
+    public fun `access_denied + password_leaked stays PasswordLeaked`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnPasswordLeaked()
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.error, `is`(EmbeddedAuthError.PasswordLeaked))
+    }
+
+    @Test
+    public fun `access_denied + validation_error stays AccessDenied`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAccessDeniedWithCustomError("validation_error", null, null)
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.error, `is`(EmbeddedAuthError.AccessDenied))
+    }
+
+    @Test
+    public fun `a signup validation_error keeps the flow open on the rotated session`(): Unit = runTest {
+        establishSignupSession(EmbeddedAuthMockServer.NEXT_SIGNUP_EMAIL_PASSWORD_REQUIRED)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSWORD)
+        assertEmbeddedErrorSuspending { client.verifyOtp("123456", OtpType.OOB).await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnSignupRecoverableWithCustomError("validation_error", null, "Name is invalid.")
+        val error = assertEmbeddedErrorSuspending { client.confirmSignup("Pa55word1").await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        client.confirmSignup("Pa55word1").await()
+
+        assertThat(
+            (error.error as EmbeddedAuthError.InsufficientAuthorization).reason,
+            `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.VALIDATION_ERROR)
+        )
+        assertThat(bodyOf(mockAPI.takeRequest()).getString("auth_session"), `is`(EmbeddedAuthMockServer.ROTATED_AUTH_SESSION))
+    }
+
+    @Test
+    public fun `a leaked signup password keeps the flow open`(): Unit = runTest {
+        establishSignupSession(EmbeddedAuthMockServer.NEXT_SIGNUP_EMAIL_PASSWORD_REQUIRED)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSWORD)
+        assertEmbeddedErrorSuspending { client.verifyOtp("123456", OtpType.OOB).await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnSignupPasswordError("password_leaked")
+        val error = assertEmbeddedErrorSuspending { client.confirmSignup("Pa55word1").await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        client.confirmSignup("An0ther-Pa55word").await()
+
+        assertThat(
+            (error.error as EmbeddedAuthError.InsufficientAuthorization).reason,
+            `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_LEAKED)
+        )
+        assertThat(bodyOf(mockAPI.takeRequest()).getString("auth_session"), `is`(EmbeddedAuthMockServer.ROTATED_AUTH_SESSION))
+    }
+
+    @Test
+    public fun `confirmSignup sends custom_fields next to the password`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        client.confirmSignup("Pa55word1", mapOf("ulp_name" to "Jane", "ulp_plan" to "pro")).await()
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.getString("password"), `is`("Pa55word1"))
+        val fields = body.getJSONObject("custom_fields")
+        assertThat(fields.keys().asSequence().toSet(), `is`(setOf("ulp_name", "ulp_plan")))
+        assertThat(fields.getString("ulp_name"), `is`("Jane"))
+        assertThat(fields.getString("ulp_plan"), `is`("pro"))
+    }
+
+    @Test
+    public fun `confirmSignup without custom fields sends no custom_fields`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        client.confirmSignup("Pa55word1").await()
+
+        assertThat(bodyOf(mockAPI.takeRequest()).has("custom_fields"), `is`(false))
+    }
+
+    @Test
+    public fun `confirmSignup with an empty map sends no custom_fields`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        client.confirmSignup("Pa55word1", emptyMap()).await()
+
+        assertThat(bodyOf(mockAPI.takeRequest()).has("custom_fields"), `is`(false))
+    }
+
+    @Test
+    public fun `confirmSignup sends custom fields without a password`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        client.confirmSignup(customFields = mapOf("ulp_name" to "Jane")).await()
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.has("password"), `is`(false))
+        assertThat(body.getJSONObject("custom_fields").getString("ulp_name"), `is`("Jane"))
+    }
+
+    @Test
+    public fun `confirmSignup with a passkey sends custom_fields next to the passkey`(): Unit = runTest {
+        reachConfirm(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSKEY)
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        client.confirmSignup(PasskeyRegistration(registrationJson()), mapOf("ulp_name" to "Jane")).await()
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.has("passkey"), `is`(true))
+        assertThat(body.getJSONObject("custom_fields").getString("ulp_name"), `is`("Jane"))
+    }
+
+    @Test
+    public fun `confirmSignup sends custom field values as they are`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+        val longValue = "x".repeat(2000)
+
+        client.confirmSignup("Pa55word1", mapOf("note" to "line1\nline2", "long" to longValue)).await()
+
+        val fields = bodyOf(mockAPI.takeRequest()).getJSONObject("custom_fields")
+        assertThat(fields.getString("note"), `is`("line1\nline2"))
+        assertThat(fields.getString("long"), `is`(longValue))
+    }
+
+    @Test
+    public fun `custom_fields_max_size_exceeded keeps the flow open`(): Unit = runTest {
+        establishSignupSession(EmbeddedAuthMockServer.NEXT_SIGNUP_EMAIL_PASSWORD_REQUIRED)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSWORD)
+        assertEmbeddedErrorSuspending { client.verifyOtp("123456", OtpType.OOB).await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnSignupPasswordError("custom_fields_max_size_exceeded")
+        val error = assertEmbeddedErrorSuspending {
+            client.confirmSignup("Pa55word1", mapOf("big" to "x".repeat(1000))).await()
+        }
+        mockAPI.takeRequest()
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        client.confirmSignup("Pa55word1", mapOf("big" to "x")).await()
+
+        assertThat(
+            (error.error as EmbeddedAuthError.InsufficientAuthorization).reason,
+            `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.CUSTOM_FIELDS_MAX_SIZE_EXCEEDED)
+        )
+        assertThat(bodyOf(mockAPI.takeRequest()).getString("auth_session"), `is`(EmbeddedAuthMockServer.ROTATED_AUTH_SESSION))
+    }
+
+    @Test
+    public fun `invalid_custom_fields ends the flow`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnInvalidCustomFields()
+
+        val error = assertEmbeddedErrorSuspending { client.confirmSignup(customFields = mapOf("k" to "v")).await() }
+
+        assertThat(error.error, `is`(EmbeddedAuthError.InvalidRequest))
+        assertThat(error.statusCode, `is`(400))
+        mockAPI.takeRequest()
+        val followOn = assertEmbeddedErrorSuspending { client.confirmSignup().await() }
+        assertThat(followOn.error, `is`(EmbeddedAuthError.NoActiveSession))
+    }
+
+    @Test
+    public fun `confirmSignup with custom fields and no flow fails with NoActiveSession and sends nothing`(): Unit = runTest {
+        val before = mockAPI.server.requestCount
+
+        val error = assertEmbeddedErrorSuspending { client.confirmSignup("Pa55word1", mapOf("k" to "v")).await() }
+
+        assertThat(error.error, `is`(EmbeddedAuthError.NoActiveSession))
+        assertThat(mockAPI.server.requestCount, `is`(before))
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────
 
     private suspend fun firstSignupAction(signupMenu: String): NextAction.Signup {

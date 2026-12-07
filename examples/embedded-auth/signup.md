@@ -176,3 +176,10 @@ embedded.confirmSignup(password) // or embedded.confirmSignup() without a passwo
     });
 ```
 </details>
+
+## Custom fields
+
+`confirmSignup` also takes a `customFields` map for the tenant's pre-user-registration Action, and an Action can reject
+the signup with a message. See [Auth0 Actions](actions.md). The reasons `PASSWORD_LEAKED` (the password was
+found in a breach: ask for another one), `VALIDATION_ERROR` and `CUSTOM_FIELDS_MAX_SIZE_EXCEEDED` also keep the flow
+open, so call `confirmSignup` again.

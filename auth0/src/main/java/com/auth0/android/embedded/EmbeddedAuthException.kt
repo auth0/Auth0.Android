@@ -22,5 +22,19 @@ public class EmbeddedAuthException internal constructor(
 
     internal val authSession: String? = null,
 
+    /**
+     * The error code an Auth0 Action set, or `null`. A post-login deny never sends one; a post-login validation
+     * error and a signup deny or validation error can. The server omits an empty value.
+     */
+    public val customErrorCode: String? = null,
+
+    /**
+     * The message an Auth0 Action set with `api.access.deny` or `api.validation.error`, or `null` when it set
+     * none. It comes with [EmbeddedAuthError.AccessDenied] (description `denied` or `validation_error`) and with
+     * [EmbeddedAuthError.InsufficientAuthorization.Reason.VALIDATION_ERROR] at signup. Show it to the user; don't
+     * log it.
+     */
+    public val customErrorMessage: String? = null,
+
     cause: Throwable? = null
 ) : Auth0Exception(description, cause)

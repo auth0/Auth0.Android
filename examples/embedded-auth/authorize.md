@@ -156,7 +156,7 @@ when (e.error) {
     EmbeddedAuthError.TooManyWrongOtpAttempts -> { /* too many wrong codes — flow denied */ }
     EmbeddedAuthError.TooManyResendAttempts   -> { /* too many codes sent to this identifier — restart the flow */ }
     EmbeddedAuthError.ChallengeExpired        -> { /* the code expired — restart the flow */ }
-    EmbeddedAuthError.AccessDenied            -> { /* denied for another reason — do not retry */ }
+    EmbeddedAuthError.AccessDenied            -> { /* denied for another reason — do not retry; an Action's message is in e.customErrorMessage */ }
     EmbeddedAuthError.AuthorizationRejected   -> { /* user rejected or canceled (e.g. denied the push) */ }
     EmbeddedAuthError.NoEligibleFactors       -> { /* no eligible factors — send the user to enroll one, then restart */ }
     EmbeddedAuthError.ConsentRequired         -> { /* additional consent required before continuing */ }
