@@ -51,6 +51,12 @@ public sealed interface EmbeddedAuthError {
              */
             PASSKEY_REGISTRATION_FAILED,
 
+            /** The phone number was rejected while enrolling phone. Enroll again with another number. */
+            INVALID_PHONE,
+
+            /** The phone message limit was reached while enrolling phone. Wait before enrolling again. */
+            TOO_MANY_REQUESTS,
+
             /** Authorization is pending (e.g., push notification awaiting user approval). Retry after a delay. */
             AUTHORIZATION_PENDING,
 

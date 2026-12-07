@@ -24,6 +24,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers.empty
 import org.hamcrest.Matchers.not
+import org.hamcrest.Matchers.hasItems
 import org.hamcrest.Matchers.hasSize
 import org.hamcrest.Matchers.instanceOf
 import org.hamcrest.Matchers.`is`
@@ -136,10 +137,49 @@ public class EmbeddedAuthClientTest {
                     "action:confirm:recovery-code:v1",
                     "action:signup:v1",
                     "action:signup:confirm:v1",
-                    "action:verify:passkey:v1"
+                    "action:verify:passkey:v1",
+                    "action:enroll:totp:v1",
+                    "action:confirm:totp:v1",
+                    "action:enroll:phone:v1",
+                    "action:enroll:push:v1",
+                    "action:enroll:recovery-code:v1"
                 )
             )
         )
+    }
+
+    @Test
+    public fun `authorize declares every enrollment capability by default`(): Unit = runTest {
+        mockAPI.willReturnInsufficientAuthorization()
+
+        assertEmbeddedErrorSuspending { client.authorize(EmbeddedAuthMockServer.AUTHORIZE_CONNECTION).await() }
+
+        val capabilities = capabilitiesOf(bodyOf(mockAPI.takeRequest()))
+        assertThat(
+            capabilities,
+            hasItems(
+                "action:enroll:totp:v1",
+                "action:confirm:totp:v1",
+                "action:enroll:phone:v1",
+                "action:enroll:push:v1",
+                "action:enroll:recovery-code:v1",
+                "action:confirm:recovery-code:v1"
+            )
+        )
+    }
+
+    @Test
+    public fun `authorize with custom capabilities sends no enrollment capability it wasn't given`(): Unit = runTest {
+        mockAPI.willReturnInsufficientAuthorization()
+
+        assertEmbeddedErrorSuspending {
+            client.authorize(
+                EmbeddedAuthMockServer.AUTHORIZE_CONNECTION,
+                capabilities = setOf(EmbeddedCapability.IDENTIFY_EMAIL, EmbeddedCapability.CHALLENGE_EMAIL, EmbeddedCapability.VERIFY_OTP)
+            ).await()
+        }
+
+        assertThat(capabilitiesOf(bodyOf(mockAPI.takeRequest())).none { it.startsWith("action:enroll:") }, `is`(true))
     }
 
     @Test
@@ -1155,6 +1195,38 @@ public class EmbeddedAuthClientTest {
         val ex = embeddedAuthErrorAdapter().fromJsonResponse(403, StringReader(json))
         val error = ex.error as EmbeddedAuthError.InsufficientAuthorization
         assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.NONE))
+    }
+
+    @Test
+    public fun `adapter maps invalid_phone to INVALID_PHONE`() {
+        val json = """{"error":"insufficient_authorization","error_description":"invalid_phone","auth_session":"s","next":[${EmbeddedAuthMockServer.NEXT_IDENTIFY_EMAIL}]}"""
+        val ex = embeddedAuthErrorAdapter().fromJsonResponse(403, StringReader(json))
+        val error = ex.error as EmbeddedAuthError.InsufficientAuthorization
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PHONE))
+    }
+
+    @Test
+    public fun `adapter maps a recoverable too_many_requests to TOO_MANY_REQUESTS`() {
+        val json = """{"error":"insufficient_authorization","error_description":"too_many_requests","auth_session":"s","next":[${EmbeddedAuthMockServer.NEXT_IDENTIFY_EMAIL}]}"""
+        val ex = embeddedAuthErrorAdapter().fromJsonResponse(403, StringReader(json))
+        val error = ex.error as EmbeddedAuthError.InsufficientAuthorization
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.TOO_MANY_REQUESTS))
+    }
+
+    @Test
+    public fun `adapter maps insufficient_authorization + unknown_error to reason NONE`() {
+        val json = """{"error":"insufficient_authorization","error_description":"unknown_error","auth_session":"s","next":[${EmbeddedAuthMockServer.NEXT_IDENTIFY_EMAIL}]}"""
+        val ex = embeddedAuthErrorAdapter().fromJsonResponse(403, StringReader(json))
+        val error = ex.error as EmbeddedAuthError.InsufficientAuthorization
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.NONE))
+    }
+
+    @Test
+    public fun `adapter maps access_denied + too_many_authenticators to AccessDenied`() {
+        val json = """{"error":"access_denied","error_description":"too_many_authenticators"}"""
+        val ex = embeddedAuthErrorAdapter().fromJsonResponse(403, StringReader(json))
+        assertThat(ex.error, `is`(EmbeddedAuthError.AccessDenied))
+        assertThat(ex.description, `is`("too_many_authenticators"))
     }
 
     @Test
@@ -2432,7 +2504,448 @@ public class EmbeddedAuthClientTest {
         assertThat(error2.error, `is`(EmbeddedAuthError.NoActiveSession))
     }
 
+    // ── mfa enrollment ──────────────────────────────────────────────────────────
+
+    @Test
+    public fun `enrollTotp POSTs only the enroll action`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_TOTP)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP, EmbeddedAuthMockServer.NEXT_ENROLL_TOTP)
+
+        assertEmbeddedErrorSuspending { client.enrollTotp().await() }
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.keys().asSequence().toSet(), `is`(setOf("auth_session", "action", "client_id")))
+        assertThat(body.getString("action"), `is`("action:enroll:totp:v1"))
+    }
+
+    @Test
+    public fun `enrollTotp offers ConfirmTotp first and the enroll actions again`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_TOTP)
+        mockAPI.willReturnRecoverable(
+            "continue",
+            EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP,
+            EmbeddedAuthMockServer.NEXT_ENROLL_TOTP,
+            EmbeddedAuthMockServer.NEXT_ENROLL_PHONE
+        )
+
+        val error = assertEmbeddedErrorSuspending { client.enrollTotp().await() }
+
+        assertThat(
+            error.nextActions,
+            `is`(
+                listOf(
+                    NextAction.ConfirmTotp(EmbeddedAuthMockServer.TOTP_URI, "JBSWY3DPEHPK3PXP"),
+                    NextAction.EnrollTotp,
+                    NextAction.EnrollPhone(listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE))
+                )
+            )
+        )
+    }
+
+    @Test
+    public fun `enrollTotp uses the rotated session on the next call`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_TOTP)
+        mockAPI.willReturnRecoverable("continue", EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+        assertEmbeddedErrorSuspending { client.enrollTotp().await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnRecoverable("continue", EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+
+        assertEmbeddedErrorSuspending { client.confirmTotp("123456").await() }
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.getString("auth_session"), `is`(EmbeddedAuthMockServer.ROTATED_AUTH_SESSION))
+    }
+
+    @Test
+    public fun `enrollTotp without a flow fails with NoActiveSession and sends nothing`(): Unit = runTest {
+        val error = assertEmbeddedErrorSuspending { client.enrollTotp().await() }
+
+        assertThat(error.error, `is`(EmbeddedAuthError.NoActiveSession))
+        assertThat(mockAPI.server.requestCount, `is`(0))
+    }
+
+    @Test
+    public fun `enrollTotp surfaces too_many_authenticators as AccessDenied and clears the session`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_TOTP)
+        mockAPI.willReturnAccessDeniedWith("too_many_authenticators")
+
+        val error = assertEmbeddedErrorSuspending { client.enrollTotp().await() }
+        mockAPI.takeRequest()
+
+        assertThat(error.error, `is`(EmbeddedAuthError.AccessDenied))
+        assertThat(error.description, `is`("too_many_authenticators"))
+        val next = assertEmbeddedErrorSuspending { client.enrollTotp().await() }
+        assertThat(next.error, `is`(EmbeddedAuthError.NoActiveSession))
+    }
+
+    @Test
+    public fun `confirmTotp POSTs the code as otp`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        client.confirmTotp("123456").await()
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.keys().asSequence().toSet(), `is`(setOf("auth_session", "action", "client_id", "otp")))
+        assertThat(body.getString("otp"), `is`("123456"))
+        assertThat(body.getString("action"), `is`("action:confirm:totp:v1"))
+    }
+
+    @Test
+    public fun `confirmTotp returns credentials and exchanges the code with the PKCE verifier`(): Unit = runTest {
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+        assertEmbeddedErrorSuspending { client.authorize(EmbeddedAuthMockServer.AUTHORIZE_CONNECTION).await() }
+        val challenge = bodyOf(mockAPI.takeRequest()).getString("code_challenge")
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        val credentials = client.confirmTotp("123456").await()
+        mockAPI.takeRequest()
+        val exchange = bodyOf(mockAPI.takeRequest())
+
+        assertThat(credentials.accessToken, `is`(EmbeddedAuthMockServer.ACCESS_TOKEN))
+        assertThat(s256(exchange.getString("code_verifier")), `is`(challenge))
+    }
+
+    @Test
+    public fun `confirmTotp sends the code as it is`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+        mockAPI.willReturnRecoverable("invalid_code", EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+        assertEmbeddedErrorSuspending { client.confirmTotp("0012").await() }
+        assertThat(bodyOf(mockAPI.takeRequest()).getString("otp"), `is`("0012"))
+        mockAPI.willReturnRecoverable("invalid_code", EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+
+        assertEmbeddedErrorSuspending { client.confirmTotp("12 34").await() }
+
+        assertThat(bodyOf(mockAPI.takeRequest()).getString("otp"), `is`("12 34"))
+    }
+
+    @Test
+    public fun `a wrong TOTP code re-offers ConfirmTotp with INVALID_CODE`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+        mockAPI.willReturnRecoverable("invalid_code", EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+
+        val error = assertEmbeddedErrorSuspending { client.confirmTotp("000000").await() }
+
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_CODE))
+        assertThat(error.nextActions[0], instanceOf(NextAction.ConfirmTotp::class.java))
+    }
+
+    @Test
+    public fun `too many wrong TOTP codes end the flow`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+        mockAPI.willReturnTooManyWrongOtpAttempts()
+
+        val error = assertEmbeddedErrorSuspending { client.confirmTotp("000000").await() }
+        mockAPI.takeRequest()
+
+        assertThat(error.error, `is`(EmbeddedAuthError.TooManyWrongOtpAttempts))
+        val next = assertEmbeddedErrorSuspending { client.confirmTotp("000000").await() }
+        assertThat(next.error, `is`(EmbeddedAuthError.NoActiveSession))
+    }
+
+    @Test
+    public fun `unknown_error during TOTP confirmation keeps the flow open`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+        mockAPI.willReturnRecoverable("unknown_error", EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+
+        val error = assertEmbeddedErrorSuspending { client.confirmTotp("123456").await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnRecoverable("unknown_error", EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+        assertEmbeddedErrorSuspending { client.confirmTotp("123456").await() }
+
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.NONE))
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.getString("auth_session"), `is`(EmbeddedAuthMockServer.ROTATED_AUTH_SESSION))
+    }
+
+    @Test
+    public fun `a confirmed first enrollment can offer only EnrollRecoveryCode`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_ENROLL_RECOVERY_CODE)
+
+        val error = assertEmbeddedErrorSuspending { client.confirmTotp("123456").await() }
+
+        assertThat(error.nextActions, `is`(listOf<NextAction>(NextAction.EnrollRecoveryCode)))
+    }
+
+    @Test
+    public fun `enrollPhone POSTs the phone and the text delivery method`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_VERIFY_OTP_SMS_MASKED, EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+
+        assertEmbeddedErrorSuspending { client.enrollPhone("+15550100000", PhoneDeliveryMethod.TEXT).await() }
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.keys().asSequence().toSet(), `is`(setOf("auth_session", "action", "client_id", "phone", "delivery_method")))
+        assertThat(body.getString("action"), `is`("action:enroll:phone:v1"))
+        assertThat(body.getString("phone"), `is`("+15550100000"))
+        assertThat(body.getString("delivery_method"), `is`("text"))
+    }
+
+    @Test
+    public fun `enrollPhone POSTs the voice delivery method`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_VERIFY_OTP_SMS_MASKED)
+
+        assertEmbeddedErrorSuspending { client.enrollPhone("+15550100000", PhoneDeliveryMethod.VOICE).await() }
+
+        assertThat(bodyOf(mockAPI.takeRequest()).getString("delivery_method"), `is`("voice"))
+    }
+
+    @Test
+    public fun `enrollPhone sends the phone number as it is`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_VERIFY_OTP_SMS_MASKED)
+
+        assertEmbeddedErrorSuspending { client.enrollPhone("+1 (555) 010-0000", PhoneDeliveryMethod.TEXT).await() }
+
+        assertThat(bodyOf(mockAPI.takeRequest()).getString("phone"), `is`("+1 (555) 010-0000"))
+    }
+
+    @Test
+    public fun `enrollPhone offers VerifyOtp for the masked number and the enroll actions again`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        mockAPI.willReturnContinuationWith(
+            EmbeddedAuthMockServer.NEXT_VERIFY_OTP_SMS_MASKED,
+            EmbeddedAuthMockServer.NEXT_ENROLL_PHONE,
+            EmbeddedAuthMockServer.NEXT_ENROLL_TOTP
+        )
+
+        val error = assertEmbeddedErrorSuspending { client.enrollPhone("+15550107890", PhoneDeliveryMethod.TEXT).await() }
+
+        assertThat(error.nextActions[0], `is`<NextAction>(NextAction.VerifyOtp(OtpChannel.SMS, "+1******7890")))
+        assertThat(error.nextActions[1], `is`<NextAction>(NextAction.EnrollPhone(listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE))))
+        assertThat(error.nextActions[2], `is`<NextAction>(NextAction.EnrollTotp))
+    }
+
+    @Test
+    public fun `a rejected phone number re-offers EnrollPhone with INVALID_PHONE`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        mockAPI.willReturnRecoverable("invalid_phone", EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+
+        val error = assertEmbeddedErrorSuspending { client.enrollPhone("123", PhoneDeliveryMethod.TEXT).await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnRecoverable("invalid_phone", EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        assertEmbeddedErrorSuspending { client.enrollPhone("123", PhoneDeliveryMethod.TEXT).await() }
+
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PHONE))
+        assertThat(error.nextActions[0], instanceOf(NextAction.EnrollPhone::class.java))
+        assertThat(bodyOf(mockAPI.takeRequest()).getString("auth_session"), `is`(EmbeddedAuthMockServer.ROTATED_AUTH_SESSION))
+    }
+
+    @Test
+    public fun `the phone message limit re-offers EnrollPhone with TOO_MANY_REQUESTS`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        mockAPI.willReturnRecoverable("too_many_requests", EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+
+        val error = assertEmbeddedErrorSuspending { client.enrollPhone("+15550100000", PhoneDeliveryMethod.TEXT).await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnRecoverable("too_many_requests", EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        assertEmbeddedErrorSuspending { client.enrollPhone("+15550100000", PhoneDeliveryMethod.TEXT).await() }
+
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.TOO_MANY_REQUESTS))
+        assertThat(bodyOf(mockAPI.takeRequest()).getString("auth_session"), `is`(EmbeddedAuthMockServer.ROTATED_AUTH_SESSION))
+    }
+
+    @Test
+    public fun `a delivery method the tenant didn't enable ends the flow`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        mockAPI.willReturnDeliveryMethodUnavailable()
+
+        val error = assertEmbeddedErrorSuspending { client.enrollPhone("+15550100000", PhoneDeliveryMethod.VOICE).await() }
+        mockAPI.takeRequest()
+
+        assertThat(error.error, `is`(EmbeddedAuthError.InvalidRequest))
+        val next = assertEmbeddedErrorSuspending { client.enrollPhone("+15550100000", PhoneDeliveryMethod.TEXT).await() }
+        assertThat(next.error, `is`(EmbeddedAuthError.NoActiveSession))
+    }
+
+    @Test
+    public fun `the phone code is confirmed with verifyOtp of type OOB`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_VERIFY_OTP_SMS_MASKED)
+        assertEmbeddedErrorSuspending { client.enrollPhone("+15550107890", PhoneDeliveryMethod.TEXT).await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        val credentials = client.verifyOtp("123456", OtpType.OOB).await()
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.getString("type"), `is`("oob"))
+        assertThat(body.getString("otp"), `is`("123456"))
+        assertThat(credentials.accessToken, `is`(EmbeddedAuthMockServer.ACCESS_TOKEN))
+    }
+
+    @Test
+    public fun `a wrong phone enrollment code re-offers VerifyOtp with INVALID_CODE`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_VERIFY_OTP_SMS_MASKED)
+        mockAPI.willReturnRecoverable("invalid_code", EmbeddedAuthMockServer.NEXT_VERIFY_OTP_SMS_MASKED)
+
+        val error = assertEmbeddedErrorSuspending { client.verifyOtp("000000", OtpType.OOB).await() }
+
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_CODE))
+        assertThat(error.nextActions[0], instanceOf(NextAction.VerifyOtp::class.java))
+    }
+
+    @Test
+    public fun `enrollPush POSTs only the enroll action`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_PUSH)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_VERIFY_OOB_ENROLLMENT)
+
+        assertEmbeddedErrorSuspending { client.enrollPush().await() }
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.keys().asSequence().toSet(), `is`(setOf("auth_session", "action", "client_id")))
+        assertThat(body.getString("action"), `is`("action:enroll:push:v1"))
+    }
+
+    @Test
+    public fun `enrollPush offers VerifyOob with the enrollment uri`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_PUSH)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_VERIFY_OOB_ENROLLMENT)
+
+        val error = assertEmbeddedErrorSuspending { client.enrollPush().await() }
+
+        assertThat(error.nextActions[0], `is`<NextAction>(NextAction.VerifyOob(5000, EmbeddedAuthMockServer.PUSH_ENROLLMENT_URI)))
+    }
+
+    @Test
+    public fun `a pending push enrollment keeps the uri on the next poll`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_VERIFY_OOB_ENROLLMENT)
+        mockAPI.willReturnRecoverable("authorization_pending", EmbeddedAuthMockServer.NEXT_VERIFY_OOB_ENROLLMENT)
+
+        val error = assertEmbeddedErrorSuspending { client.verifyOob().await() }
+
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.AUTHORIZATION_PENDING))
+        val poll = error.nextActions[0] as NextAction.VerifyOob
+        assertThat(poll.uri, `is`(EmbeddedAuthMockServer.PUSH_ENROLLMENT_URI))
+    }
+
+    @Test
+    public fun `an approved push enrollment returns credentials`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_VERIFY_OOB_ENROLLMENT)
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        val credentials = client.verifyOob().await()
+
+        assertThat(credentials.accessToken, `is`(EmbeddedAuthMockServer.ACCESS_TOKEN))
+    }
+
+    @Test
+    public fun `EnrollPush carries both store links`(): Unit = runTest {
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_ENROLL_PUSH)
+
+        val error = assertEmbeddedErrorSuspending { client.authorize(EmbeddedAuthMockServer.AUTHORIZE_CONNECTION).await() }
+
+        assertThat(
+            error.nextActions[0],
+            `is`<NextAction>(
+                NextAction.EnrollPush(
+                    "https://apps.apple.com/app/guardian",
+                    "https://play.google.com/store/apps/details?id=com.auth0.guardian"
+                )
+            )
+        )
+    }
+
+    @Test
+    public fun `enrollRecoveryCode POSTs only the enroll action`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_RECOVERY_CODE)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_CONFIRM_RECOVERY_CODE)
+
+        assertEmbeddedErrorSuspending { client.enrollRecoveryCode().await() }
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.keys().asSequence().toSet(), `is`(setOf("auth_session", "action", "client_id")))
+        assertThat(body.getString("action"), `is`("action:enroll:recovery-code:v1"))
+    }
+
+    @Test
+    public fun `enrollRecoveryCode offers ConfirmRecoveryCode with the new code`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_RECOVERY_CODE)
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_CONFIRM_RECOVERY_CODE)
+
+        val error = assertEmbeddedErrorSuspending { client.enrollRecoveryCode().await() }
+
+        assertThat(error.nextActions, `is`(listOf<NextAction>(NextAction.ConfirmRecoveryCode("NEW-CODE-XYZ"))))
+    }
+
+    @Test
+    public fun `confirmRecoveryCode completes an enrollment`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_CONFIRM_RECOVERY_CODE)
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        val credentials = client.confirmRecoveryCode().await()
+
+        assertThat(credentials.accessToken, `is`(EmbeddedAuthMockServer.ACCESS_TOKEN))
+    }
+
+    @Test
+    public fun `a failed recovery-code enrollment ends the flow`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_RECOVERY_CODE)
+        mockAPI.willReturnNoNextSteps()
+
+        val error = assertEmbeddedErrorSuspending { client.enrollRecoveryCode().await() }
+        mockAPI.takeRequest()
+
+        assertThat(error.error, `is`(EmbeddedAuthError.NoNextSteps))
+        val next = assertEmbeddedErrorSuspending { client.enrollRecoveryCode().await() }
+        assertThat(next.error, `is`(EmbeddedAuthError.NoActiveSession))
+    }
+
+    @Test
+    public fun `the user can switch factor while an enrollment is pending`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_TOTP, EmbeddedAuthMockServer.NEXT_ENROLL_PHONE)
+        mockAPI.willReturnRecoverable(
+            "continue",
+            EmbeddedAuthMockServer.NEXT_CONFIRM_TOTP,
+            EmbeddedAuthMockServer.NEXT_ENROLL_PHONE
+        )
+        assertEmbeddedErrorSuspending { client.enrollTotp().await() }
+        mockAPI.takeRequest()
+        mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_VERIFY_OTP_SMS_MASKED, authSession = "switched-session")
+
+        val error = assertEmbeddedErrorSuspending { client.enrollPhone("+15550107890", PhoneDeliveryMethod.TEXT).await() }
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.getString("action"), `is`("action:enroll:phone:v1"))
+        assertThat(body.getString("auth_session"), `is`(EmbeddedAuthMockServer.ROTATED_AUTH_SESSION))
+        assertThat(error.nextActions[0], instanceOf(NextAction.VerifyOtp::class.java))
+    }
+
+    @Test
+    public fun `no enrollable factor ends the flow with NoEligibleFactors`(): Unit = runTest {
+        mockAPI.willReturnAccessDeniedWith("no_eligible_factors")
+
+        val error = assertEmbeddedErrorSuspending { client.authorize(EmbeddedAuthMockServer.AUTHORIZE_CONNECTION).await() }
+
+        assertThat(error.error, `is`(EmbeddedAuthError.NoEligibleFactors))
+    }
+
+    @Test
+    public fun `a network failure during enrollment keeps the session`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_TOTP)
+        mockAPI.shutdown()
+
+        val error = assertEmbeddedErrorSuspending { client.enrollTotp().await() }
+        assertThat(error.error, `is`(EmbeddedAuthError.Network))
+
+        val retry = assertEmbeddedErrorSuspending { client.enrollTotp().await() }
+        assertThat(retry.code, not(`is`("no_active_session")))
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────
+
+    private suspend fun reachEnrollment(vararg offer: String) {
+        mockAPI.willReturnContinuationWith(*offer)
+        assertEmbeddedErrorSuspending { client.authorize(EmbeddedAuthMockServer.AUTHORIZE_CONNECTION).await() }
+        mockAPI.takeRequest()
+    }
 
     private suspend fun firstSignupAction(signupMenu: String): NextAction.Signup {
         mockAPI.willReturnContinuationWith(signupMenu)
@@ -2520,3 +3033,6 @@ public class EmbeddedAuthClientTest {
 /** Extracts nextActions from an InsufficientAuthorization error for concise assertions. */
 private val EmbeddedAuthException.nextActions: List<NextAction>
     get() = (error as EmbeddedAuthError.InsufficientAuthorization).nextActions
+
+private val EmbeddedAuthException.reason: EmbeddedAuthError.InsufficientAuthorization.Reason
+    get() = (error as EmbeddedAuthError.InsufficientAuthorization).reason

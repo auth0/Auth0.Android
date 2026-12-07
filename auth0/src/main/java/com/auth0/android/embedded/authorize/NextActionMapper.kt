@@ -7,6 +7,9 @@ import com.auth0.android.embedded.passkey.ResidentKey
 import com.auth0.android.embedded.passkey.SignupPasskey
 import com.auth0.android.embedded.passkey.UserVerification
 import com.auth0.android.request.internal.GsonProvider
+import java.net.URI
+import java.net.URISyntaxException
+import java.net.URLDecoder
 
 private const val TAG = "NextActionMapper"
 
@@ -45,6 +48,10 @@ private const val ALG_KEY = "alg"
 private const val AUTHENTICATOR_SELECTION_KEY = "authenticatorSelection"
 private const val RESIDENT_KEY_KEY = "residentKey"
 private const val PUBLIC_KEY_TYPE = "public-key"
+private const val URI_KEY = "uri"
+private const val APPLE_APP_LINK_KEY = "apple_app_link"
+private const val GOOGLE_APP_LINK_KEY = "google_app_link"
+private const val SECRET_PARAMETER = "secret"
 
 internal fun List<Map<String, Any>>.toNextActions(): List<NextAction> = mapNotNull { it.toNextAction() }
 
@@ -106,13 +113,30 @@ private fun Map<String, Any>.toNextAction(): NextAction? {
         EmbeddedCapability.VERIFY_OOB -> {
             val pollInMs = (this[POLL_IN_MS_KEY] as? Number)?.toInt()
                 ?: return dropped(raw, POLL_IN_MS_KEY)
-            NextAction.VerifyOob(pollInMs)
+            NextAction.VerifyOob(pollInMs, this[URI_KEY] as? String)
         }
         EmbeddedCapability.VERIFY_RECOVERY_CODE -> NextAction.VerifyRecoveryCode
         EmbeddedCapability.CONFIRM_RECOVERY_CODE -> {
             val newCode = this[NEW_CODE_KEY] as? String ?: return dropped(raw, NEW_CODE_KEY)
             NextAction.ConfirmRecoveryCode(newCode)
         }
+        EmbeddedCapability.ENROLL_TOTP -> NextAction.EnrollTotp
+        EmbeddedCapability.CONFIRM_TOTP -> {
+            val uri = this[URI_KEY] as? String ?: return dropped(raw, URI_KEY)
+            NextAction.ConfirmTotp(uri, uri.otpauthSecret())
+        }
+        EmbeddedCapability.ENROLL_PHONE -> {
+            val deliveryMethods = (this[DELIVERY_METHODS_KEY] as? List<*>)
+                ?.filterIsInstance<String>()
+                ?.mapNotNull(PhoneDeliveryMethod::fromValue)
+                ?: return dropped(raw, DELIVERY_METHODS_KEY)
+            NextAction.EnrollPhone(deliveryMethods)
+        }
+        EmbeddedCapability.ENROLL_PUSH -> NextAction.EnrollPush(
+            appleAppLink = this[APPLE_APP_LINK_KEY] as? String,
+            googleAppLink = this[GOOGLE_APP_LINK_KEY] as? String
+        )
+        EmbeddedCapability.ENROLL_RECOVERY_CODE -> NextAction.EnrollRecoveryCode
         EmbeddedCapability.SIGNUP -> {
             val identifiers = (this[IDENTIFIERS_KEY] as? Map<*, *>)?.toSignupIdentifiers()
                 ?: return dropped(raw, IDENTIFIERS_KEY)
@@ -223,6 +247,28 @@ private fun Map<String, Any>.toSignupPasskey(): SignupPasskey? {
         options = PasskeyCreationOptions(challenge, timeout, rp, user, pubKeyCredParams, selection),
         requestJson = GsonProvider.gson.toJson(params)
     )
+}
+
+/**
+ * Reads the `secret` query parameter of an `otpauth://` URI, URL-decoded, or `null` when the URI has none
+ * or can't be parsed.
+ */
+private fun String.otpauthSecret(): String? {
+    val query = try {
+        URI(this).rawQuery
+    } catch (e: URISyntaxException) {
+        null
+    } ?: return null
+    val encoded = query.split('&')
+        .map { it.split('=', limit = 2) }
+        .firstOrNull { it.size == 2 && it[0] == SECRET_PARAMETER }
+        ?.get(1)
+        ?: return null
+    return try {
+        URLDecoder.decode(encoded, "UTF-8")
+    } catch (e: IllegalArgumentException) {
+        null
+    }
 }
 
 private fun Number.toWholeInt(): Int? =

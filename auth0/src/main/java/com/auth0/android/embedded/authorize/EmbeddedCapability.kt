@@ -14,6 +14,11 @@ public enum class EmbeddedCapability(public val value: String) {
     VERIFY_OOB("action:verify:oob:v1"),
     VERIFY_RECOVERY_CODE("action:verify:recovery-code:v1"),
     CONFIRM_RECOVERY_CODE("action:confirm:recovery-code:v1"),
+    ENROLL_TOTP("action:enroll:totp:v1"),
+    CONFIRM_TOTP("action:confirm:totp:v1"),
+    ENROLL_PHONE("action:enroll:phone:v1"),
+    ENROLL_PUSH("action:enroll:push:v1"),
+    ENROLL_RECOVERY_CODE("action:enroll:recovery-code:v1"),
     SIGNUP("action:signup:v1"),
     CONFIRM_SIGNUP("action:signup:confirm:v1"),
     UNKNOWN("Unknown");

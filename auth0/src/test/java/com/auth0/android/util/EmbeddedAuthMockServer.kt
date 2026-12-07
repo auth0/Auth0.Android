@@ -202,6 +202,29 @@ $actionsJson
         return this
     }
 
+    /** A recoverable `403` with [description], a rotated session and [next]. */
+    fun willReturnRecoverable(description: String, vararg next: String): EmbeddedAuthMockServer {
+        server.enqueue(
+            responseWithJSON(
+                """{ "error": "insufficient_authorization", "error_description": "$description", "auth_session": "$ROTATED_AUTH_SESSION", "next": [ ${next.joinToString(", ")} ] }""",
+                403
+            )
+        )
+        return this
+    }
+
+    /** A terminal `403 access_denied` with [description]. */
+    fun willReturnAccessDeniedWith(description: String): EmbeddedAuthMockServer {
+        server.enqueue(responseWithJSON("""{ "error": "access_denied", "error_description": "$description" }""", 403))
+        return this
+    }
+
+    /** The terminal `400` when the delivery method sent to `enroll:phone` isn't enabled. */
+    fun willReturnDeliveryMethodUnavailable(): EmbeddedAuthMockServer {
+        server.enqueue(responseWithJSON("""{ "error": "invalid_request", "error_description": "The requested delivery method is not available." }""", 400))
+        return this
+    }
+
     companion object {
         const val AUTHORIZE_CONNECTION = "google-oauth2"
         const val PLAIN_TEXT_ERROR = "Internal Server Error"
@@ -249,6 +272,15 @@ $actionsJson
         const val NEXT_VERIFY_PASSKEY = """{ "action": "action:verify:passkey:v1", "authn_params_public_key": { "challenge": "Y2hhbGxlbmdl", "timeout": 900000, "userVerification": "preferred", "rpId": "login.example.com" } }"""
         const val NEXT_VERIFY_PASSKEY_FRESH = """{ "action": "action:verify:passkey:v1", "authn_params_public_key": { "challenge": "ZnJlc2g", "timeout": 900000, "userVerification": "preferred", "rpId": "login.example.com" } }"""
         const val NEXT_UNKNOWN = """{ "action": "action:future:unknown:v1" }"""
+        const val NEXT_ENROLL_TOTP = """{ "action": "action:enroll:totp:v1" }"""
+        const val TOTP_URI = "otpauth://totp/Example:jane%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example&algorithm=SHA1&digits=6&period=30"
+        const val NEXT_CONFIRM_TOTP = """{ "action": "action:confirm:totp:v1", "uri": "$TOTP_URI" }"""
+        const val NEXT_ENROLL_PHONE = """{ "action": "action:enroll:phone:v1", "delivery_methods": ["text", "voice"] }"""
+        const val NEXT_VERIFY_OTP_SMS_MASKED = """{ "action": "action:verify:otp:v1", "channel": "sms", "identifier": "+1******7890" }"""
+        const val NEXT_ENROLL_PUSH = """{ "action": "action:enroll:push:v1", "apple_app_link": "https://apps.apple.com/app/guardian", "google_app_link": "https://play.google.com/store/apps/details?id=com.auth0.guardian" }"""
+        const val PUSH_ENROLLMENT_URI = "otpauth://totp/Example:jane?enrollment_tx_id=tx-1&base_url=https%3A%2F%2Fexample.guardian.auth0.com"
+        const val NEXT_VERIFY_OOB_ENROLLMENT = """{ "action": "action:verify:oob:v1", "poll_in_ms": 5000, "uri": "$PUSH_ENROLLMENT_URI" }"""
+        const val NEXT_ENROLL_RECOVERY_CODE = """{ "action": "action:enroll:recovery-code:v1" }"""
         const val IDENTIFIER = "jane@example.com"
         const val AUTHORIZATION_CODE = "the-authorization-code"
         const val ACCESS_TOKEN = "the-access-token"

@@ -7,6 +7,9 @@ Recovery-code MFA is always two steps:
 2. `confirmRecoveryCode` acknowledges that new code (show it to the user first) and is
    terminal — it returns `Credentials`.
 
+The recovery code can also be created after the first MFA enrollment. See
+[mfa-enrollment.md](mfa-enrollment.md).
+
 ```kotlin
 val embedded = EmbeddedAuthClient(Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN"))
 
