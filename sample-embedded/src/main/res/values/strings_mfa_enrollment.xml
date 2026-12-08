@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="action_enroll_totp">Set up an authenticator app</string>
+    <string name="content_description_totp_qr">QR code to scan with your authenticator app</string>
+    <string name="content_description_push_qr">QR code to scan with the Guardian app to set up push notifications</string>
     <string name="label_totp_secret">Secret key</string>
-    <string name="action_open_authenticator">Open in authenticator app</string>
-    <string name="error_no_authenticator_app">No authenticator app was found on this device. Enter the secret key manually.</string>
-    <string name="error_no_authenticator_app_no_secret">No authenticator app was found on this device.</string>
     <string name="action_confirm_totp">Confirm code</string>
     <string name="action_enroll_phone">Set up a phone number</string>
     <string name="action_send_code">Send code</string>

@@ -108,14 +108,14 @@ public class NextActionMapperTest {
     public fun testConfirmTotpMappedWithSecret() {
         val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$TOTP_URI"}]""").single()
 
-        assertThat(action, `is`(NextAction.ConfirmTotp(TOTP_URI, "JBSWY3DPEHPK3PXP")))
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(TOTP_URI, "JBSWY3DPEHPK3PXP", "Example", "jane@example.com"))))
     }
 
     @Test
     public fun testConfirmTotpSecretIsUrlDecoded() {
         val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"otpauth://totp/Example:jane?secret=AB%3DCD"}]""").single()
 
-        assertThat((action as NextAction.ConfirmTotp).secret, `is`("AB=CD"))
+        assertThat((action as NextAction.ConfirmTotp).totp.secret, `is`("AB=CD"))
     }
 
     @Test
@@ -123,7 +123,7 @@ public class NextActionMapperTest {
         val uri = "otpauth://totp/Example:jane?issuer=Example"
         val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
 
-        assertThat(action, `is`(NextAction.ConfirmTotp(uri, null)))
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, null, "Example", "jane"))))
     }
 
     @Test
@@ -131,7 +131,7 @@ public class NextActionMapperTest {
         val uri = "otpauth://totp/Example:jane"
         val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
 
-        assertThat(action, `is`(NextAction.ConfirmTotp(uri, null)))
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, null, "Example", "jane"))))
     }
 
     @Test
@@ -139,7 +139,7 @@ public class NextActionMapperTest {
         val uri = "otpauth://totp/a b?secret=X"
         val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
 
-        assertThat(action, `is`(NextAction.ConfirmTotp(uri, null)))
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, null, null, null))))
     }
 
     @Test
@@ -147,7 +147,79 @@ public class NextActionMapperTest {
         val uri = "otpauth://totp/Example:jane?secret=AB%Z"
         val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
 
-        assertThat(action, `is`(NextAction.ConfirmTotp(uri, null)))
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, null, null, null))))
+    }
+
+    @Test
+    public fun testConfirmTotpReadsSecretIssuerAndAccountNameFromARealUri() {
+        val uri = "otpauth://totp/Prince%20Japan:prince.mathew%40okta.com?secret=MVCVEVCULVMCCZLXPU3TUPZWIJSVCJLG&issuer=Prince%20Japan&algorithm=SHA1&digits=6&period=30"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "MVCVEVCULVMCCZLXPU3TUPZWIJSVCJLG", "Prince Japan", "prince.mathew@okta.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpIssuerComesFromTheLabelWhenTheParameterIsAbsent() {
+        val uri = "otpauth://totp/Example:jane%40example.com?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "Example", "jane@example.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpIssuerParameterWinsOverTheLabelPrefix() {
+        val uri = "otpauth://totp/Old:jane?secret=X&issuer=New"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "New", "jane"))))
+    }
+
+    @Test
+    public fun testConfirmTotpLabelWithoutColonIsTheAccountName() {
+        val uri = "otpauth://totp/jane%40example.com?secret=X&issuer=Example"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "Example", "jane@example.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpIssuerIsNullWithoutParameterAndColon() {
+        val uri = "otpauth://totp/jane?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", null, "jane"))))
+    }
+
+    @Test
+    public fun testConfirmTotpEmptyIssuerParameterFallsBackToTheLabelPrefix() {
+        val uri = "otpauth://totp/Example:jane?secret=X&issuer="
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "Example", "jane"))))
+    }
+
+    @Test
+    public fun testConfirmTotpEncodedColonInTheAccountNameIsNotTheSeparator() {
+        val uri = "otpauth://totp/Example:jane%3Ajones%40example.com?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "Example", "jane:jones@example.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpPlusInTheLabelStaysAPlus() {
+        val uri = "otpauth://totp/Example:jane+tag%40example.com?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "Example", "jane+tag@example.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpEmptyLabelHasNoAccountName() {
+        val uri = "otpauth://totp/?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", null, null))))
     }
 
     @Test
@@ -257,7 +329,7 @@ public class NextActionMapperTest {
             actions,
             `is`(
                 listOf(
-                    NextAction.ConfirmTotp(TOTP_URI, "JBSWY3DPEHPK3PXP"),
+                    NextAction.ConfirmTotp(TotpUri(TOTP_URI, "JBSWY3DPEHPK3PXP", "Example", "jane@example.com")),
                     NextAction.EnrollTotp,
                     NextAction.EnrollPhone(listOf(PhoneDeliveryMethod.TEXT))
                 )
@@ -268,7 +340,7 @@ public class NextActionMapperTest {
     @Test
     public fun testEnrollmentActionsReportTheirCapability() {
         assertThat(NextAction.EnrollTotp.capability, `is`(EmbeddedCapability.ENROLL_TOTP))
-        assertThat(NextAction.ConfirmTotp(TOTP_URI, null).capability, `is`(EmbeddedCapability.CONFIRM_TOTP))
+        assertThat(NextAction.ConfirmTotp(TotpUri(TOTP_URI, null, null, null)).capability, `is`(EmbeddedCapability.CONFIRM_TOTP))
         assertThat(NextAction.EnrollPhone(listOf(PhoneDeliveryMethod.TEXT)).capability, `is`(EmbeddedCapability.ENROLL_PHONE))
         assertThat(NextAction.EnrollPush(null, null).capability, `is`(EmbeddedCapability.ENROLL_PUSH))
         assertThat(NextAction.EnrollRecoveryCode.capability, `is`(EmbeddedCapability.ENROLL_RECOVERY_CODE))
@@ -280,20 +352,36 @@ public class NextActionMapperTest {
     }
 
     @Test
-    public fun testConfirmTotpToStringMasksTheUriAndSecret() {
-        val text = NextAction.ConfirmTotp(TOTP_URI, "JBSWY3DPEHPK3PXP").toString()
+    public fun testConfirmTotpToStringMasksEverything() {
+        val text = NextAction.ConfirmTotp(TotpUri(TOTP_URI, "JBSWY3DPEHPK3PXP", "Example", "jane@example.com")).toString()
 
         assertThat(text, not(containsString("otpauth")))
         assertThat(text, not(containsString("JBSWY3DPEHPK3PXP")))
-        assertThat(text, containsString("secret='xxxxx'"))
+        assertThat(text, not(containsString("Example")))
+        assertThat(text, not(containsString("jane")))
     }
 
     @Test
-    public fun testConfirmTotpToStringShowsNullSecret() {
-        val text = NextAction.ConfirmTotp(TOTP_URI, null).toString()
+    public fun testTotpUriToStringMasksTheUriSecretIssuerAndAccountName() {
+        val text = TotpUri(TOTP_URI, "JBSWY3DPEHPK3PXP", "Example", "jane@example.com").toString()
+
+        assertThat(text, not(containsString("otpauth")))
+        assertThat(text, not(containsString("JBSWY3DPEHPK3PXP")))
+        assertThat(text, not(containsString("Example")))
+        assertThat(text, not(containsString("jane")))
+        assertThat(text, containsString("secret='xxxxx'"))
+        assertThat(text, containsString("issuer='xxxxx'"))
+        assertThat(text, containsString("accountName='xxxxx'"))
+    }
+
+    @Test
+    public fun testTotpUriToStringShowsNullForAbsentValues() {
+        val text = TotpUri(TOTP_URI, null, null, null).toString()
 
         assertThat(text, not(containsString("otpauth")))
         assertThat(text, containsString("secret=null"))
+        assertThat(text, containsString("issuer=null"))
+        assertThat(text, containsString("accountName=null"))
     }
 
     @Test

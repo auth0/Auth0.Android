@@ -52,6 +52,7 @@ private const val URI_KEY = "uri"
 private const val APPLE_APP_LINK_KEY = "apple_app_link"
 private const val GOOGLE_APP_LINK_KEY = "google_app_link"
 private const val SECRET_PARAMETER = "secret"
+private const val ISSUER_PARAMETER = "issuer"
 
 internal fun List<Map<String, Any>>.toNextActions(): List<NextAction> = mapNotNull { it.toNextAction() }
 
@@ -123,7 +124,8 @@ private fun Map<String, Any>.toNextAction(): NextAction? {
         EmbeddedCapability.ENROLL_TOTP -> NextAction.EnrollTotp
         EmbeddedCapability.CONFIRM_TOTP -> {
             val uri = this[URI_KEY] as? String ?: return dropped(raw, URI_KEY)
-            NextAction.ConfirmTotp(uri, uri.otpauthSecret())
+            val parsed = uri.parseOtpauth()
+            NextAction.ConfirmTotp(TotpUri(uri, parsed.secret, parsed.issuer, parsed.accountName))
         }
         EmbeddedCapability.ENROLL_PHONE -> {
             val deliveryMethods = (this[DELIVERY_METHODS_KEY] as? List<*>)
@@ -249,27 +251,42 @@ private fun Map<String, Any>.toSignupPasskey(): SignupPasskey? {
     )
 }
 
+private data class OtpauthValues(val secret: String?, val issuer: String?, val accountName: String?)
+
+private val NO_OTPAUTH_VALUES = OtpauthValues(null, null, null)
+
 /**
- * Reads the `secret` query parameter of an `otpauth://` URI, URL-decoded, or `null` when the URI has none
- * or can't be parsed.
+ * Reads the secret, issuer and account name of an `otpauth://` URI. The secret is the `secret` query
+ * parameter. The issuer is the `issuer` query parameter, or else the label part before the first `:`. The
+ * account name is the label part after the first `:`, or the whole label when it has no `:`. Every value is
+ * URL-decoded and is `null` when missing. All three are `null` when the URI can't be parsed or has a broken
+ * escape.
  */
-private fun String.otpauthSecret(): String? {
-    val query = try {
-        URI(this).rawQuery
-    } catch (e: URISyntaxException) {
-        null
-    } ?: return null
-    val encoded = query.split('&')
-        .map { it.split('=', limit = 2) }
-        .firstOrNull { it.size == 2 && it[0] == SECRET_PARAMETER }
+private fun String.parseOtpauth(): OtpauthValues = try {
+    val uri = URI(this)
+    val secret = uri.rawQuery.queryValue(SECRET_PARAMETER)
+    val issuerParameter = uri.rawQuery.queryValue(ISSUER_PARAMETER)?.takeIf { it.isNotEmpty() }
+    val label = uri.rawPath.orEmpty().removePrefix("/")
+    val separator = label.indexOf(':')
+    val labelIssuer = if (separator >= 0) label.substring(0, separator).decodeLabel().takeIf { it.isNotEmpty() } else null
+    val account = (if (separator >= 0) label.substring(separator + 1) else label).decodeLabel()
+    OtpauthValues(secret, issuerParameter ?: labelIssuer, account.takeIf { it.isNotEmpty() })
+} catch (e: URISyntaxException) {
+    NO_OTPAUTH_VALUES
+} catch (e: IllegalArgumentException) {
+    NO_OTPAUTH_VALUES
+}
+
+private fun String?.queryValue(name: String): String? {
+    val encoded = this?.split('&')
+        ?.map { it.split('=', limit = 2) }
+        ?.firstOrNull { it.size == 2 && it[0] == name }
         ?.get(1)
         ?: return null
-    return try {
-        URLDecoder.decode(encoded, "UTF-8")
-    } catch (e: IllegalArgumentException) {
-        null
-    }
+    return URLDecoder.decode(encoded, "UTF-8")
 }
+
+private fun String.decodeLabel(): String = URLDecoder.decode(replace("+", "%2B"), "UTF-8").trim()
 
 private fun Number.toWholeInt(): Int? =
     toDouble().takeIf { it % 1.0 == 0.0 && it in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() }?.toInt()

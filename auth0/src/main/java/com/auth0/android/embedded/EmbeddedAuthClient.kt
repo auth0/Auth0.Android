@@ -14,6 +14,7 @@ import com.auth0.android.embedded.authorize.OtpType
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.embedded.authorize.SignupPassword
 import com.auth0.android.embedded.authorize.StepRequest
+import com.auth0.android.embedded.authorize.TotpUri
 import com.auth0.android.embedded.authorize.authorizeCodeAdapter
 import com.auth0.android.embedded.authorize.embeddedAuthErrorAdapter
 import com.auth0.android.embedded.passkey.InvalidPasskeyResponseException
@@ -311,8 +312,9 @@ public class EmbeddedAuthClient private constructor(
      *
      * This call never resolves successfully. It completes through [EmbeddedAuthException] whose
      * [EmbeddedAuthError.InsufficientAuthorization.nextActions] carry [NextAction.ConfirmTotp] first, followed by
-     * the enroll actions again so the user can switch factor. Show [NextAction.ConfirmTotp.uri] as a QR code, or
-     * [NextAction.ConfirmTotp.secret] for manual entry, then call [confirmTotp] with a code from the app.
+     * the enroll actions again so the user can switch factor. Show [TotpUri.uri] of
+     * [NextAction.ConfirmTotp.totp] as a QR code, or [TotpUri.secret] for manual entry (label the screen with [TotpUri.issuer] and
+     * [TotpUri.accountName]), then call [confirmTotp] with a code from the app.
      *
      * When the user already has the maximum number of authenticators, the request completes with the terminal
      * [EmbeddedAuthError.AccessDenied] and [EmbeddedAuthException.description] `too_many_authenticators`.

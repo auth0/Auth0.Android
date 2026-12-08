@@ -74,7 +74,7 @@ if (error is EmbeddedAuthError.InsufficientAuthorization) {
             is NextAction.VerifyRecoveryCode  -> { /* show recovery-code field, call verifyRecoveryCode() */ }
             is NextAction.ConfirmRecoveryCode -> { /* show action.newCode, call confirmRecoveryCode() */ }
             is NextAction.EnrollTotp          -> { /* start TOTP enrollment, call enrollTotp() */ }
-            is NextAction.ConfirmTotp         -> { /* show action.uri as a QR code, call confirmTotp(code) */ }
+            is NextAction.ConfirmTotp         -> { /* show action.totp.uri as a QR code, call confirmTotp(code) */ }
             is NextAction.EnrollPhone         -> { /* pick from action.deliveryMethods, call enrollPhone(phone, method) */ }
             is NextAction.EnrollPush          -> { /* show the store links, call enrollPush() */ }
             is NextAction.EnrollRecoveryCode  -> { /* call enrollRecoveryCode() */ }

@@ -130,17 +130,18 @@ public sealed interface NextAction {
      * Continue by confirming a TOTP enrollment with a code from the authenticator app. Act on it with
      * [EmbeddedAuthClient.confirmTotp].
      *
-     * [uri] is the `otpauth://` URI to show as a QR code or open in an authenticator app. [secret] is its
-     * `secret` parameter for manual entry, or `null` when the URI doesn't carry one the SDK can read.
+     * Show [TotpUri.uri] of [totp] as a QR code, or [TotpUri.secret] for manual entry, and label the screen with
+     * [TotpUri.issuer] and [TotpUri.accountName].
+     *
+     * @property totp The enrollment URI and the values the SDK reads from it.
      */
     @ConsistentCopyVisibility
     public data class ConfirmTotp internal constructor(
-        public val uri: String,
-        public val secret: String?
+        public val totp: TotpUri
     ) : NextAction {
         override val capability: EmbeddedCapability = EmbeddedCapability.CONFIRM_TOTP
 
-        override fun toString(): String = "ConfirmTotp(uri='xxxxx', secret=${if (secret == null) "null" else "'xxxxx'"})"
+        override fun toString(): String = "ConfirmTotp(totp=$totp)"
     }
 
     /**

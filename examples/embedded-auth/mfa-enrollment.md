@@ -58,8 +58,10 @@ private inline fun <reified T : NextAction> EmbeddedAuthException.nextAction(): 
 ## TOTP
 
 1. Call `enrollTotp()`. The next actions start with `ConfirmTotp`.
-2. Show `ConfirmTotp.uri` as a QR code, or open it with `Intent(Intent.ACTION_VIEW, Uri.parse(uri))`.
-   Or show `ConfirmTotp.secret` for manual entry.
+2. `ConfirmTotp.totp` is a `TotpUri`. Show `totp.uri` as a QR code, or open it with
+   `Intent(Intent.ACTION_VIEW, Uri.parse(totp.uri))`. Or show `totp.secret` for manual entry. Use `totp.issuer` and
+   `totp.accountName` to label the setup screen. The SDK reads `secret`, `issuer` and `accountName` from the URI, so you don't
+   need to parse it yourself. Each can be `null` when the URI doesn't carry it.
 3. Call `confirmTotp(code)` with the code from the authenticator app. It returns `Credentials`.
 
 ```kotlin
@@ -70,9 +72,10 @@ val confirm = try {
     e.nextAction<NextAction.ConfirmTotp>() ?: throw e
 }
 
-// Show confirm.uri as a QR code, or open it in an authenticator app.
-startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(confirm.uri)))
-// Or show confirm.secret for manual entry.
+// Show confirm.totp.uri as a QR code, or open it in an authenticator app.
+startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(confirm.totp.uri)))
+// Or show confirm.totp.secret for manual entry.
+// Label the screen with confirm.totp.issuer and confirm.totp.accountName (each can be null).
 
 try {
     val credentials = embedded.confirmTotp("123456").await()
@@ -97,7 +100,8 @@ embedded.enrollTotp().start(object : Callback<Void?, EmbeddedAuthException> {
     override fun onSuccess(result: Void?) { }
     override fun onFailure(error: EmbeddedAuthException) {
         val confirm = error.nextAction<NextAction.ConfirmTotp>() ?: return
-        // Show confirm.uri as a QR code, or confirm.secret for manual entry.
+        // Show confirm.totp.uri as a QR code, or confirm.totp.secret for manual entry.
+        // Label the screen with confirm.totp.issuer and confirm.totp.accountName (each can be null).
     }
 })
 
@@ -126,7 +130,8 @@ embedded.enrollTotp()
             }
             for (NextAction action : pending.getNextActions()) {
                 if (action instanceof NextAction.ConfirmTotp confirm) {
-                    // Show confirm.getUri() as a QR code, or confirm.getSecret() for manual entry.
+                    // Show confirm.getTotp().getUri() as a QR code, or confirm.getTotp().getSecret() for manual entry.
+                    // Label the screen with confirm.getTotp().getIssuer() and confirm.getTotp().getAccountName() (each can be null).
                     break;
                 }
             }
@@ -397,5 +402,5 @@ Errors in the recovery-code step end the flow.
 
 ## Security
 
-Never log `ConfirmTotp.uri`, `ConfirmTotp.secret`, `VerifyOob.uri` or `ConfirmRecoveryCode.newCode`.
+Never log `ConfirmTotp.totp` (its `uri`, `secret`, `issuer` and `accountName`), `VerifyOob.uri` or `ConfirmRecoveryCode.newCode`.
 The SDK masks them in `toString`.

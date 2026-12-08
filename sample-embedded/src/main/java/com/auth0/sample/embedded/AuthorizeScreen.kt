@@ -235,6 +235,8 @@ private fun ActionsSection(
                 detail = action.uri?.let { stringResource(R.string.label_push_enrollment_uri, it) },
                 buttonRes = R.string.action_check_push,
                 onClick = { viewModel.verifyPush(action.pollInMs) },
+                qrContent = action.uri,
+                qrDescription = stringResource(R.string.content_description_push_qr),
             )
 
             NextAction.VerifyRecoveryCode -> VerifyRecoveryCodeCard(
@@ -265,8 +267,10 @@ private fun ActionsSection(
             NextAction.EnrollTotp -> EnrollTotpCard(onEnroll = { viewModel.enrollTotp() })
 
             is NextAction.ConfirmTotp -> ConfirmTotpCard(
-                uri = action.uri,
-                secret = action.secret,
+                uri = action.totp.uri,
+                secret = action.totp.secret,
+                issuer = action.totp.issuer,
+                accountName = action.totp.accountName,
                 onConfirm = { viewModel.confirmTotp(it) },
             )
 
@@ -385,10 +389,21 @@ private fun ChallengePhoneCard(
 
 /** A titled card with optional detail text and a single action button. */
 @Composable
-internal fun ActionCard(titleRes: Int, detail: String?, buttonRes: Int, onClick: () -> Unit) {
+internal fun ActionCard(
+    titleRes: Int,
+    detail: String?,
+    buttonRes: Int,
+    onClick: () -> Unit,
+    qrContent: String? = null,
+    qrDescription: String? = null,
+) {
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(stringResource(titleRes), style = MaterialTheme.typography.titleSmall)
+            if (qrContent != null && qrDescription != null) {
+                Spacer(Modifier.height(8.dp))
+                QrCode(qrContent, qrDescription)
+            }
             if (detail != null) {
                 Spacer(Modifier.height(4.dp))
                 Text(detail, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)

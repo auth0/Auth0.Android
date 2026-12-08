@@ -9,6 +9,7 @@ import com.auth0.android.embedded.authorize.NextAction
 import com.auth0.android.embedded.authorize.OtpChannel
 import com.auth0.android.embedded.authorize.OtpType
 import com.auth0.android.embedded.authorize.SignupPasswordComplexity
+import com.auth0.android.embedded.authorize.TotpUri
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.embedded.authorize.SignupIdentifier
 import com.auth0.android.embedded.authorize.embeddedAuthErrorAdapter
@@ -2534,7 +2535,7 @@ public class EmbeddedAuthClientTest {
             error.nextActions,
             `is`(
                 listOf(
-                    NextAction.ConfirmTotp(EmbeddedAuthMockServer.TOTP_URI, "JBSWY3DPEHPK3PXP"),
+                    NextAction.ConfirmTotp(TotpUri(EmbeddedAuthMockServer.TOTP_URI, "JBSWY3DPEHPK3PXP", "Example", "jane@example.com")),
                     NextAction.EnrollTotp,
                     NextAction.EnrollPhone(listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE))
                 )
