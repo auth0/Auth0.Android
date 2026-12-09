@@ -2837,7 +2837,7 @@ public class EmbeddedAuthClientTest {
     }
 
     @Test
-    public fun `EnrollPush carries both store links`(): Unit = runTest {
+    public fun `EnrollPush carries the app name and both store links`(): Unit = runTest {
         mockAPI.willReturnContinuationWith(EmbeddedAuthMockServer.NEXT_ENROLL_PUSH)
 
         val error = assertEmbeddedErrorSuspending { client.authorize(EmbeddedAuthMockServer.AUTHORIZE_CONNECTION).await() }
@@ -2847,7 +2847,8 @@ public class EmbeddedAuthClientTest {
             `is`<NextAction>(
                 NextAction.EnrollPush(
                     "https://apps.apple.com/app/guardian",
-                    "https://play.google.com/store/apps/details?id=com.auth0.guardian"
+                    "https://play.google.com/store/apps/details?id=com.auth0.guardian",
+                    "Auth0 Guardian"
                 )
             )
         )

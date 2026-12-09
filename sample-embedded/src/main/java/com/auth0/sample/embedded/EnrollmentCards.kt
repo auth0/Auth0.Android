@@ -165,12 +165,19 @@ internal fun EnrollPhoneCard(
     }
 }
 
-/** Shows the authenticator app store links, if any, and starts push enrollment. */
+/** Shows the push app name and store links, if any, and starts push enrollment. */
 @Composable
-internal fun EnrollPushCard(appleAppLink: String?, googleAppLink: String?, onEnroll: () -> Unit) {
+internal fun EnrollPushCard(appName: String?, appleAppLink: String?, googleAppLink: String?, onEnroll: () -> Unit) {
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(stringResource(R.string.label_enroll_push), style = MaterialTheme.typography.titleSmall)
+            if (appName != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.label_push_app_name, appName),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (appleAppLink != null) {
                 Spacer(Modifier.height(4.dp))
                 Text(

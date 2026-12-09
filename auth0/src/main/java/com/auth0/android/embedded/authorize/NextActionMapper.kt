@@ -51,6 +51,7 @@ private const val PUBLIC_KEY_TYPE = "public-key"
 private const val URI_KEY = "uri"
 private const val APPLE_APP_LINK_KEY = "apple_app_link"
 private const val GOOGLE_APP_LINK_KEY = "google_app_link"
+private const val APP_NAME_KEY = "app_name"
 private const val SECRET_PARAMETER = "secret"
 private const val ISSUER_PARAMETER = "issuer"
 
@@ -136,7 +137,8 @@ private fun Map<String, Any>.toNextAction(): NextAction? {
         }
         EmbeddedCapability.ENROLL_PUSH -> NextAction.EnrollPush(
             appleAppLink = this[APPLE_APP_LINK_KEY] as? String,
-            googleAppLink = this[GOOGLE_APP_LINK_KEY] as? String
+            googleAppLink = this[GOOGLE_APP_LINK_KEY] as? String,
+            appName = this[APP_NAME_KEY] as? String
         )
         EmbeddedCapability.ENROLL_RECOVERY_CODE -> NextAction.EnrollRecoveryCode
         EmbeddedCapability.SIGNUP -> {

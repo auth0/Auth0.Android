@@ -277,7 +277,7 @@ $actionsJson
         const val NEXT_CONFIRM_TOTP = """{ "action": "action:confirm:totp:v1", "uri": "$TOTP_URI" }"""
         const val NEXT_ENROLL_PHONE = """{ "action": "action:enroll:phone:v1", "delivery_methods": ["text", "voice"] }"""
         const val NEXT_VERIFY_OTP_SMS_MASKED = """{ "action": "action:verify:otp:v1", "channel": "sms", "identifier": "+1******7890" }"""
-        const val NEXT_ENROLL_PUSH = """{ "action": "action:enroll:push:v1", "apple_app_link": "https://apps.apple.com/app/guardian", "google_app_link": "https://play.google.com/store/apps/details?id=com.auth0.guardian" }"""
+        const val NEXT_ENROLL_PUSH = """{ "action": "action:enroll:push:v1", "app_name": "Auth0 Guardian", "apple_app_link": "https://apps.apple.com/app/guardian", "google_app_link": "https://play.google.com/store/apps/details?id=com.auth0.guardian" }"""
         const val PUSH_ENROLLMENT_URI = "otpauth://totp/Example:jane?enrollment_tx_id=tx-1&base_url=https%3A%2F%2Fexample.guardian.auth0.com"
         const val NEXT_VERIFY_OOB_ENROLLMENT = """{ "action": "action:verify:oob:v1", "poll_in_ms": 5000, "uri": "$PUSH_ENROLLMENT_URI" }"""
         const val NEXT_ENROLL_RECOVERY_CODE = """{ "action": "action:enroll:recovery-code:v1" }"""

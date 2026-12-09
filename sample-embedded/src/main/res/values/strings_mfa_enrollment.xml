@@ -8,6 +8,7 @@
     <string name="action_enroll_phone">Set up a phone number</string>
     <string name="action_send_code">Send code</string>
     <string name="label_enroll_push">Set up push notifications</string>
+    <string name="label_push_app_name">App: %1$s</string>
     <string name="label_push_store_apple">App Store: %1$s</string>
     <string name="label_push_store_google">Google Play: %1$s</string>
     <string name="action_enroll_push">Continue</string>

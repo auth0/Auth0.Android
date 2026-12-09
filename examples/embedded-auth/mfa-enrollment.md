@@ -12,7 +12,6 @@ so the user can switch factor.
 ## Requirements
 
 - MFA enrollment is enabled for your tenant, and the server supports the factor.
-- Push enrollment isn't supported by the server yet. See [Limitations](#limitations).
 - The default `capabilities` of `authorize` already declare every enrollment capability. To
   leave a factor out, pass a `capabilities` set without it.
 - The recovery-code step needs both `ENROLL_RECOVERY_CODE` and `CONFIRM_RECOVERY_CODE`. Both are in
@@ -243,11 +242,10 @@ embedded.verifyOtp("123456", OtpType.OOB)
 
 ## Push
 
-The server doesn't support push enrollment yet. See [Limitations](#limitations).
-
 1. Call `enrollPush()`. The next actions carry a `VerifyOob` with a `uri`.
-2. Show `VerifyOob.uri` as a QR code for the push app. `EnrollPush.appleAppLink` and
-   `EnrollPush.googleAppLink` hold the store links for the app.
+2. Show `VerifyOob.uri` as a QR code for the push app to scan. Treat it as an opaque string. `EnrollPush.appName`
+   is the app's display name, and `EnrollPush.appleAppLink` and `EnrollPush.googleAppLink` hold its store links.
+   Each of them can be `null`.
 3. Poll with `verifyOob()`, as for a push challenge. See [push-oob-polling.md](push-oob-polling.md).
 
 ```kotlin
@@ -398,7 +396,6 @@ Errors in the recovery-code step end the flow.
 
 - Enrollment requested by a post-login Action's flexible-factor step isn't supported by the server
   yet. It ends the flow with `NoNextSteps`.
-- Push enrollment isn't supported by the server yet.
 
 ## Security
 

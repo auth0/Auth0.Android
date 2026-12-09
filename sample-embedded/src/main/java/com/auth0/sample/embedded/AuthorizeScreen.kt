@@ -280,6 +280,7 @@ private fun ActionsSection(
             )
 
             is NextAction.EnrollPush -> EnrollPushCard(
+                appName = action.appName,
                 appleAppLink = action.appleAppLink,
                 googleAppLink = action.googleAppLink,
                 onEnroll = { viewModel.enrollPush() },

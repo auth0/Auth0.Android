@@ -160,14 +160,14 @@ public sealed interface NextAction {
      * [EmbeddedAuthClient.enrollPush].
      *
      * [appleAppLink] and [googleAppLink] are store links to the push app, so the user can install it
-     * on any device. Either can be `null`.
-     *
-     * The server doesn't offer push enrollment yet.
+     * on any device. [appName] is the display name of that app: Auth0 Guardian, or the custom app the
+     * tenant configured. Each of them can be `null`.
      */
     @ConsistentCopyVisibility
     public data class EnrollPush internal constructor(
         public val appleAppLink: String?,
-        public val googleAppLink: String?
+        public val googleAppLink: String?,
+        public val appName: String?
     ) : NextAction {
         override val capability: EmbeddedCapability = EmbeddedCapability.ENROLL_PUSH
     }

@@ -370,8 +370,6 @@ public class EmbeddedAuthClient private constructor(
      *
      * When the user already has the maximum number of authenticators, the request completes with the terminal
      * [EmbeddedAuthError.AccessDenied] and [EmbeddedAuthException.description] `too_many_authenticators`.
-     *
-     * The server doesn't offer push enrollment yet.
      */
     public fun enrollPush(): Request<Void?, EmbeddedAuthException> =
         continueStep(EmbeddedCapability.ENROLL_PUSH)

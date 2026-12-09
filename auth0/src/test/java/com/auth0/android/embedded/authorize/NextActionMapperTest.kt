@@ -271,19 +271,26 @@ public class NextActionMapperTest {
     }
 
     @Test
-    public fun testEnrollPushMapsBothStoreLinks() {
+    public fun testEnrollPushMapsTheAppNameAndBothStoreLinks() {
         val action = actionsOf(
-            """[{"action":"action:enroll:push:v1","apple_app_link":"https://apple.example/app","google_app_link":"https://google.example/app"}]"""
+            """[{"action":"action:enroll:push:v1","app_name":"Acme Guard","apple_app_link":"https://apple.example/app","google_app_link":"https://google.example/app"}]"""
         ).single()
 
-        assertThat(action, `is`(NextAction.EnrollPush("https://apple.example/app", "https://google.example/app")))
+        assertThat(action, `is`(NextAction.EnrollPush("https://apple.example/app", "https://google.example/app", "Acme Guard")))
     }
 
     @Test
-    public fun testEnrollPushLinksAreOptional() {
+    public fun testEnrollPushFieldsAreOptional() {
         val action = actionsOf("""[{"action":"action:enroll:push:v1"}]""").single()
 
-        assertThat(action, `is`(NextAction.EnrollPush(null, null)))
+        assertThat(action, `is`(NextAction.EnrollPush(null, null, null)))
+    }
+
+    @Test
+    public fun testEnrollPushIgnoresAnAppNameThatIsNotAString() {
+        val action = actionsOf("""[{"action":"action:enroll:push:v1","app_name":1}]""").single()
+
+        assertThat((action as NextAction.EnrollPush).appName, nullValue())
     }
 
     @Test
@@ -342,7 +349,7 @@ public class NextActionMapperTest {
         assertThat(NextAction.EnrollTotp.capability, `is`(EmbeddedCapability.ENROLL_TOTP))
         assertThat(NextAction.ConfirmTotp(TotpUri(TOTP_URI, null, null, null)).capability, `is`(EmbeddedCapability.CONFIRM_TOTP))
         assertThat(NextAction.EnrollPhone(listOf(PhoneDeliveryMethod.TEXT)).capability, `is`(EmbeddedCapability.ENROLL_PHONE))
-        assertThat(NextAction.EnrollPush(null, null).capability, `is`(EmbeddedCapability.ENROLL_PUSH))
+        assertThat(NextAction.EnrollPush(null, null, null).capability, `is`(EmbeddedCapability.ENROLL_PUSH))
         assertThat(NextAction.EnrollRecoveryCode.capability, `is`(EmbeddedCapability.ENROLL_RECOVERY_CODE))
         assertThat(EmbeddedCapability.ENROLL_TOTP.value, `is`("action:enroll:totp:v1"))
         assertThat(EmbeddedCapability.CONFIRM_TOTP.value, `is`("action:confirm:totp:v1"))
