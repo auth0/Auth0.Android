@@ -132,7 +132,7 @@ public fun AuthorizeScreen(
                         ActionsSection(current.otherActions, viewModel)
                     }
                 }
-                is AuthorizeUiState.ActionsAvailable -> ActionsSection(current.actions, viewModel, current.reason, current.customMessage)
+                is AuthorizeUiState.ActionsAvailable -> ActionsSection(current.actions, viewModel, current.reason, current.customMessage, current.customCode)
                 is AuthorizeUiState.Authenticated -> InfoCard(formatCredentials(current.credentials))
                 is AuthorizeUiState.Failed -> InfoCard(formatError(current.error))
                 is AuthorizeUiState.Message -> InfoCard(current.text)
@@ -157,6 +157,7 @@ private fun ActionsSection(
     viewModel: EmbeddedViewModel,
     reason: EmbeddedAuthError.InsufficientAuthorization.Reason = EmbeddedAuthError.InsufficientAuthorization.Reason.NONE,
     customMessage: String? = null,
+    customCode: String? = null,
 ) {
     val message = customMessage ?: reason.messageRes()?.let { stringResource(it) }
     message?.let {
@@ -165,6 +166,15 @@ private fun ActionsSection(
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,
         )
+    }
+    customCode?.let {
+        Text(
+            text = stringResource(R.string.label_custom_error_code, it),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    if (message != null || customCode != null) {
         Spacer(Modifier.height(12.dp))
     }
     Text(
@@ -595,7 +605,8 @@ private fun formatError(error: EmbeddedAuthException): String = buildString {
     appendLine()
     appendLine("code:        ${error.code}")
     appendLine("description: ${error.description}")
-    error.customErrorMessage?.let { appendLine("message:     $it") }
+    error.customErrorCode?.let { appendLine("custom code:    $it") }
+    error.customErrorMessage?.let { appendLine("custom message: $it") }
     appendLine("HTTP status: ${error.statusCode}")
     // Surface the underlying cause chain — client-side parse errors hide here, not in code/description.
     var cause = error.cause

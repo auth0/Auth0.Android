@@ -26,6 +26,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** The custom signup field the sample sends with the first password confirm of a flow. */
+private val FIRST_CUSTOM_FIELDS: Map<String, String> = mapOf("plan" to "pro")
+
+/** The custom signup field the sample sends when the password confirm is retried in the same flow. */
+private val RETRY_CUSTOM_FIELDS: Map<String, String> = mapOf("company" to "Acme")
+
 class EmbeddedViewModel(application: Application) : AndroidViewModel(application) {
 
     private val client: EmbeddedAuthClient by lazy {
@@ -50,8 +56,12 @@ class EmbeddedViewModel(application: Application) : AndroidViewModel(application
     private val _authorizeState = MutableStateFlow<AuthorizeUiState>(AuthorizeUiState.Idle)
     val authorizeState: StateFlow<AuthorizeUiState> = _authorizeState.asStateFlow()
 
+    /** Whether the password confirm was already sent in the current flow. */
+    private var passwordConfirmSent = false
+
     /** Kicks off the flow. Completes via a continuation (see [runStep]). */
     fun startAuthorize(connection: String): Unit = runStep {
+        passwordConfirmSent = false
         client.authorize(connection, audience = defaultAudience).await()
     }
 
@@ -94,8 +104,15 @@ class EmbeddedViewModel(application: Application) : AndroidViewModel(application
     /**
      * Terminal step: creates the account and yields credentials, or continues if MFA is required or the
      * password is rejected. Pass the password only when the confirm action offers one.
+     *
+     * It also sends custom fields for the tenant's pre-user-registration Action: [FIRST_CUSTOM_FIELDS] the first
+     * time in a flow, and [RETRY_CUSTOM_FIELDS] when the confirm is retried.
      */
-    fun confirmSignup(password: String? = null): Unit = runTerminalStep { client.confirmSignup(password).await() }
+    fun confirmSignup(password: String? = null): Unit = runTerminalStep {
+        val customFields = if (passwordConfirmSent) RETRY_CUSTOM_FIELDS else FIRST_CUSTOM_FIELDS
+        passwordConfirmSent = true
+        client.confirmSignup(password, customFields).await()
+    }
 
     /**
      * Terminal step: creates the account with the passkey the platform just created, and yields credentials.
@@ -203,7 +220,7 @@ class EmbeddedViewModel(application: Application) : AndroidViewModel(application
     private fun EmbeddedAuthException.toAuthorizeState(): AuthorizeUiState =
         when (val e = error) {
             is EmbeddedAuthError.InsufficientAuthorization ->
-                if (e.nextActions.isNotEmpty()) AuthorizeUiState.ActionsAvailable(e.nextActions, e.reason, customErrorMessage)
+                if (e.nextActions.isNotEmpty()) AuthorizeUiState.ActionsAvailable(e.nextActions, e.reason, customErrorMessage, customErrorCode)
                 else AuthorizeUiState.Failed(this)
 
             else -> AuthorizeUiState.Failed(this)
