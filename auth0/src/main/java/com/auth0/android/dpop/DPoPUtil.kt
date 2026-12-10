@@ -160,7 +160,7 @@ internal object DPoPUtil {
         return encodeBase64Url(hash)
     }
 
-    private fun padTo32Bytes(coordinate: BigInteger): ByteArray {
+    internal fun padTo32Bytes(coordinate: BigInteger): ByteArray {
         var bytes = coordinate.toByteArray()
         if (bytes.size > 1 && bytes[0] == 0x00.toByte()) {
             bytes = bytes.copyOfRange(1, bytes.size)
@@ -173,7 +173,7 @@ internal object DPoPUtil {
         return bytes
     }
 
-    private fun encodeBase64Url(bytes: ByteArray): String {
+    internal fun encodeBase64Url(bytes: ByteArray): String {
         return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     }
 
@@ -191,7 +191,7 @@ internal object DPoPUtil {
         }
     }
 
-    private fun convertDerToRawSignature(derSignature: ByteArray): ByteArray {
+    internal fun convertDerToRawSignature(derSignature: ByteArray): ByteArray {
         // DER format: SEQUENCE (0x30) + length + INTEGER (0x02) + length + R + INTEGER (0x02) + length + S
         var offset = 0
         if (derSignature[offset++] != 0x30.toByte()) throw SignatureException("Invalid DER signature: Expected SEQUENCE")

@@ -832,3 +832,518 @@ myAccountClient.updateUserProfile(request)
     });
 ```
 </details>
+
+### Consents [EA]
+
+Let the user approve or deny consent requests on their device (for example, a CIBA or push-notification request from another channel), and sign approvals with a device-bound key so the decision can't be repudiated later.
+
+> [!NOTE]
+> Consents and consent signing keys are currently in Early Access. They might change before General Availability, and the feature must be enabled for your tenant.
+
+> [!IMPORTANT]
+> Always show the consent to the user, including its `authorizationDetails`, before you approve it. The SDK can't check that the user saw what they are approving.
+
+How it works:
+
+1. Generate a `ConsentSigningKey` in the Android Keystore and register its public key with Auth0. Do this once per protection factor; a user can have up to 8 registered keys.
+2. Fetch the consent with `getConsent()` or `getConsents()`.
+3. Approve a **rich consent** (one with `authorization_details`) with `approveConsent(consent, key, activity)`. The SDK signs the consent's `authorization_details`, `consent_id` and `created_at` with ES256, prompting for biometrics or the device credential if the key requires it, and sends the signature to Auth0.
+4. Approve consents **without** `authorization_details` with the unsigned `approveConsent(consent)`. They must not be signed.
+
+Consent types are in `com.auth0.android.result`; key types are in `com.auth0.android.myaccount.consent`.
+
+Key setup (generate and register) is an explicit, one-time step. It needs your decisions (the protection, the device name shown to the user, when to ask for biometrics) and counts against the 8-key limit, so `approveConsent` never does it for you.
+
+Which `approveConsent` to use:
+
+| Overload | When to use | Needs an activity? |
+|---|---|---|
+| `approveConsent(consent, key, activity, ...)` | The normal path. The SDK's Keystore key signs, and the SDK shows the biometric or device-credential prompt | Yes, for `BIOMETRIC` and `DEVICE_CREDENTIAL` keys. The activity is only used for the prompt of that call |
+| `approveConsent(consent, signer, ...)` | Your app signs with its own key store, e.g. an app-bound PIN, which Android Keystore can't enforce | No |
+| `approveConsent(consent, ...)` | Unsigned. Required for consents without `authorization_details` | No |
+
+**Prerequisites:**
+
+| Setting | Who | Where |
+|---|---|---|
+| The consents feature (`my_account_consents`) enabled for your tenant | Auth0 | Tenant (Early Access) |
+| The My Account API activated, with a client grant for your app covering `read:me:consents`, `create:me:consents`, `create:me:consent_signing_keys`, `read:me:consent_signing_keys`, `delete:me:consent_signing_keys` | Tenant admin | Auth0 Dashboard > Applications > APIs > Auth0 My Account API > Application Access |
+| `my-account` in the application's `async_approval_notification_channels` | Tenant admin | Management API (application settings) |
+| Optional: `require_consent_non_repudiation` on the API, so Auth0 rejects unsigned approvals | Tenant admin | Management API (resource server) |
+| `Auth0.getInstance(context, ...)` (an overload that takes a `Context`) called once at app start, e.g. in `Application.onCreate` | App developer | App code. Without it, the key APIs fail with `ConsentSigningException.SDK_NOT_INITIALIZED` |
+| A real device for hardware-backed keys (emulators usually have none) | App developer | — |
+
+No manifest or Gradle changes are needed: the SDK already includes `androidx.biometric`.
+
+Biometric or device-credential keys need a `FragmentActivity` to show the prompt, and work with `start()` or `await()` only. `execute()` fails with `ConsentSigningException.PROMPT_REQUIRES_ASYNC`.
+
+#### Create and register a consent signing key
+**Scopes required:** `create:me:consent_signing_keys`
+
+Create the `Auth0` instance with `Auth0.getInstance(context, ...)` at app start first: the key APIs use the application context it stores.
+
+`ConsentSigningKey.generate()` creates a P-256 key in StrongBox or the TEE. It throws `ConsentSigningException`, e.g. `HARDWARE_UNAVAILABLE` on devices without a hardware-backed Keystore, `PROTECTION_UNSUPPORTED` for `DEVICE_CREDENTIAL` below API 30, or `BIOMETRIC_UNAVAILABLE` when the device can't authenticate the user for that protection (no fingerprint or face enrolled for `BIOMETRIC`, no screen lock for `DEVICE_CREDENTIAL`). Pass `allowSoftwareKey = true` to accept a software key on emulators; it is ignored unless your app is debuggable.
+
+On success, the SDK stores the returned `kid` with the key, so `ConsentSigningKey.load()` returns a registered key in later sessions. Keys survive logout.
+
+```kotlin
+val key = ConsentSigningKey.load("biometric")
+    ?: ConsentSigningKey.generate("biometric", ConsentSigningProtection.BIOMETRIC)
+
+if (key.kid == null) {
+    myAccountClient.registerConsentSigningKey(key, deviceIdentifier = "Pixel 9")
+        .start(object : Callback<RegisteredConsentSigningKey, MyAccountException> {
+            override fun onSuccess(result: RegisteredConsentSigningKey) {
+                // key.kid == result.kid
+            }
+            override fun onFailure(error: MyAccountException) {
+                // 422: the user already has the maximum number of keys
+            }
+        })
+}
+```
+<details>
+    <summary>Using coroutines</summary>
+
+```kotlin
+try {
+    val key = ConsentSigningKey.load("biometric")
+        ?: ConsentSigningKey.generate("biometric", ConsentSigningProtection.BIOMETRIC)
+    if (key.kid == null) {
+        myAccountClient.registerConsentSigningKey(key, "Pixel 9").await()
+    }
+} catch (exception: ConsentSigningException) {
+    // Key generation failed, e.g. HARDWARE_UNAVAILABLE
+} catch (exception: MyAccountException) {
+    print("Error: ${exception.message}")
+}
+```
+</details>
+<details>
+    <summary>Using Java</summary>
+
+```java
+ConsentSigningKey key = ConsentSigningKey.load("biometric");
+if (key == null) {
+    key = ConsentSigningKey.generate("biometric", ConsentSigningProtection.BIOMETRIC);
+}
+if (key.getKid() == null) {
+    myAccountClient.registerConsentSigningKey(key, "Pixel 9")
+        .start(new Callback<RegisteredConsentSigningKey, MyAccountException>() {
+            @Override
+            public void onSuccess(RegisteredConsentSigningKey result) { }
+            @Override
+            public void onFailure(@NonNull MyAccountException error) { }
+        });
+}
+```
+</details>
+
+#### Recover from key errors
+
+Keys survive logout: a key identifies the device, not the session, and it's registered with Auth0. The stored user check (`KEY_BELONGS_TO_ANOTHER_USER`) blocks another user from signing with it. To remove keys on logout, for example on shared devices, call `deleteConsentSigningKey(kid)`.
+
+| Situation | Error | What to do |
+|---|---|---|
+| `generate` for a label that already has a key | `KEY_ALREADY_EXISTS` | Use `load(label)`, or `delete(label)` first to replace it |
+| `register` for a key that already has a `kid` | `KEY_ALREADY_REGISTERED` | Nothing: it's registered |
+| `register` fails (network, 400, 401/403, 429) | `MyAccountException` | The key stays unregistered (`kid == null`), which is safe. Retry `register` with the same key |
+| `register` fails with 422 | `MyAccountException` (422) | The user has 8 keys. List them with `getConsentSigningKeys()`, delete an unused one with `deleteConsentSigningKey(kid)`, then retry |
+| `register` timed out, but Auth0 may have created the key | `MyAccountException` (network) | Retry with the same key. Then delete any duplicate with the same `deviceIdentifier` from `getConsentSigningKeys()` |
+| A new biometric was enrolled | `KEY_INVALIDATED` | `deleteConsentSigningKey(key.kid)`, then `generate` and `register` a new key |
+| Key API used before the SDK stored a context | `SDK_NOT_INITIALIZED` | Call `Auth0.getInstance(context, ...)` at app start |
+| Approve with a key that has no `kid` | `KEY_NOT_REGISTERED` | Register the key first |
+| Key registered for another user | `KEY_BELONGS_TO_ANOTHER_USER` | Generate and register a new key, with a different label, for this user |
+
+#### Get consents
+**Scopes required:** `read:me:consents`
+
+```kotlin
+myAccountClient.getConsent(consentId)
+    .start(object : Callback<Consent, MyAccountException> {
+        override fun onSuccess(result: Consent) {
+            // Show result.requestedDetails (bindingMessage, scope, authorizationDetails) to the user
+        }
+        override fun onFailure(error: MyAccountException) { }
+    })
+
+myAccountClient.getConsents()
+    .start(object : Callback<List<Consent>, MyAccountException> {
+        override fun onSuccess(result: List<Consent>) { }
+        override fun onFailure(error: MyAccountException) { }
+    })
+```
+<details>
+    <summary>Using coroutines</summary>
+
+```kotlin
+try {
+    val consent = myAccountClient.getConsent(consentId).await()
+    val pending = myAccountClient.getConsents().await()
+} catch (exception: MyAccountException) {
+    print("Error: ${exception.message}")
+}
+```
+</details>
+<details>
+    <summary>Using Java</summary>
+
+```java
+myAccountClient.getConsent(consentId)
+    .start(new Callback<Consent, MyAccountException>() {
+        @Override
+        public void onSuccess(Consent result) { }
+        @Override
+        public void onFailure(@NonNull MyAccountException error) { }
+    });
+
+myAccountClient.getConsents()
+    .start(new Callback<List<Consent>, MyAccountException>() {
+        @Override
+        public void onSuccess(List<Consent> result) { }
+        @Override
+        public void onFailure(@NonNull MyAccountException error) { }
+    });
+```
+</details>
+
+#### Approve a consent with a signature
+**Scopes required:** `create:me:consents`
+
+Pass the `Consent` exactly as the SDK returned it. For consents started by a push notification, also pass the `challengeResponse` that the Guardian SDK builds from `consent.challenge`. Use `ConsentPromptOptions` to customise the prompt text.
+
+Local failures (no request is sent) are reported as a `MyAccountException` whose `consentSigningError` is set, e.g. `USER_CANCELLED`, `LOCKED_OUT`, `KEY_INVALIDATED` (a new biometric was enrolled: delete and re-create the key), `KEY_NOT_REGISTERED`, `KEY_BELONGS_TO_ANOTHER_USER`, `CONSENT_EXPIRED`, or `NOT_A_RICH_CONSENT` (use the unsigned approval below). The SDK doesn't retry automatically. See [Handle errors](#handle-errors) for a full example.
+
+```kotlin
+myAccountClient.approveConsent(
+    consent,
+    key,
+    activity,
+    challengeResponse = null,
+    promptOptions = ConsentPromptOptions(title = "Approve payment", subtitle = consent.requestedDetails.bindingMessage)
+).start(object : Callback<ConsentDecision, MyAccountException> {
+    override fun onSuccess(result: ConsentDecision) {
+        // result.status == ConsentDecisionStatus.APPROVED (UNKNOWN if Auth0 returns a status this SDK doesn't know)
+    }
+    override fun onFailure(error: MyAccountException) {
+        when (error.consentSigningError) {
+            ConsentSigningException.USER_CANCELLED -> { /* the user dismissed the prompt */ }
+            null -> { /* server or network error, see error.statusCode */ }
+            else -> { /* other local error */ }
+        }
+    }
+})
+```
+<details>
+    <summary>Using coroutines</summary>
+
+```kotlin
+try {
+    val decision = myAccountClient.approveConsent(consent, key, activity).await()
+} catch (exception: MyAccountException) {
+    if (exception.consentSigningError == ConsentSigningException.USER_CANCELLED) {
+        // The user dismissed the prompt
+    }
+}
+```
+Cancelling the coroutine dismisses the prompt.
+</details>
+<details>
+    <summary>Using Java</summary>
+
+```java
+myAccountClient.approveConsent(consent, key, activity, challengeResponse, new ConsentPromptOptions("Approve payment"))
+    .start(new Callback<ConsentDecision, MyAccountException>() {
+        @Override
+        public void onSuccess(ConsentDecision result) { }
+        @Override
+        public void onFailure(@NonNull MyAccountException error) {
+            if (ConsentSigningException.USER_CANCELLED.equals(error.getConsentSigningError())) {
+                // The user dismissed the prompt
+            }
+        }
+    });
+```
+</details>
+
+If the activity is destroyed while the prompt is showing (for example, on a configuration change), the request fails with `USER_CANCELLED` or `NO_ACTIVITY`; start it again from the new activity.
+
+#### Approve a consent without a signature
+**Scopes required:** `create:me:consents`
+
+Use this for consents without `authorization_details`. If the API requires non-repudiation, the server rejects unsigned approvals of rich consents.
+
+```kotlin
+myAccountClient.approveConsent(consent)
+    .start(object : Callback<ConsentDecision, MyAccountException> {
+        override fun onSuccess(result: ConsentDecision) { }
+        override fun onFailure(error: MyAccountException) { }
+    })
+```
+<details>
+    <summary>Using coroutines</summary>
+
+```kotlin
+try {
+    val decision = myAccountClient.approveConsent(consent, challengeResponse).await()
+} catch (exception: MyAccountException) {
+    print("Error: ${exception.message}")
+}
+```
+</details>
+<details>
+    <summary>Using Java</summary>
+
+```java
+myAccountClient.approveConsent(consent)
+    .start(new Callback<ConsentDecision, MyAccountException>() {
+        @Override
+        public void onSuccess(ConsentDecision result) { }
+        @Override
+        public void onFailure(@NonNull MyAccountException error) { }
+    });
+```
+</details>
+
+#### Deny a consent
+**Scopes required:** `create:me:consents`
+
+Denying needs no key. Pass the Guardian `challengeResponse` for consents started by a push notification.
+
+```kotlin
+myAccountClient.denyConsent(consent.id)
+    .start(object : Callback<ConsentDecision, MyAccountException> {
+        override fun onSuccess(result: ConsentDecision) {
+            // result.status == ConsentDecisionStatus.DENIED
+        }
+        override fun onFailure(error: MyAccountException) { }
+    })
+```
+<details>
+    <summary>Using coroutines</summary>
+
+```kotlin
+try {
+    val decision = myAccountClient.denyConsent(consent.id, challengeResponse).await()
+} catch (exception: MyAccountException) {
+    print("Error: ${exception.message}")
+}
+```
+</details>
+<details>
+    <summary>Using Java</summary>
+
+```java
+myAccountClient.denyConsent(consent.getId())
+    .start(new Callback<ConsentDecision, MyAccountException>() {
+        @Override
+        public void onSuccess(ConsentDecision result) { }
+        @Override
+        public void onFailure(@NonNull MyAccountException error) { }
+    });
+```
+</details>
+
+#### Sign with your own key
+**Scopes required:** `create:me:consents`
+
+If you manage the signing key yourself (for example, protected by an app PIN), implement `ConsentSigner`. Return the raw 64-byte `R || S` ES256 signature of `signingInput`, and use the `kid` Auth0 returned when you registered the public key.
+
+```kotlin
+val signer = object : ConsentSigner {
+    override val kid = myRegisteredKid
+    override fun sign(signingInput: ByteArray, callback: Callback<ByteArray, ConsentSigningException>) {
+        callback.onSuccess(myKey.signP1363(signingInput))
+    }
+}
+
+myAccountClient.approveConsent(consent, signer)
+    .start(object : Callback<ConsentDecision, MyAccountException> {
+        override fun onSuccess(result: ConsentDecision) { }
+        override fun onFailure(error: MyAccountException) { }
+    })
+```
+<details>
+    <summary>Using coroutines</summary>
+
+```kotlin
+try {
+    val decision = myAccountClient.approveConsent(consent, signer).await()
+} catch (exception: MyAccountException) {
+    print("Error: ${exception.message}")
+}
+```
+</details>
+<details>
+    <summary>Using Java</summary>
+
+```java
+myAccountClient.approveConsent(consent, signer)
+    .start(new Callback<ConsentDecision, MyAccountException>() {
+        @Override
+        public void onSuccess(ConsentDecision result) { }
+        @Override
+        public void onFailure(@NonNull MyAccountException error) { }
+    });
+```
+</details>
+
+#### Manage consent signing keys
+**Scopes required:** `read:me:consent_signing_keys`, `delete:me:consent_signing_keys`
+
+`deleteConsentSigningKey(kid)` deletes the key from Auth0. Once the server confirms, if this device holds that key, the SDK also deletes it from the device; keys of other devices are only deleted from Auth0. If the request fails, nothing changes on the device. `ConsentSigningKey.delete(label)` only deletes the key from the device; it stays registered with Auth0.
+
+```kotlin
+myAccountClient.getConsentSigningKeys()
+    .start(object : Callback<List<ConsentSigningKeyInfo>, MyAccountException> {
+        override fun onSuccess(result: List<ConsentSigningKeyInfo>) { }
+        override fun onFailure(error: MyAccountException) { }
+    })
+
+myAccountClient.getConsentSigningKey(kid)
+    .start(object : Callback<ConsentSigningKeyInfo, MyAccountException> {
+        override fun onSuccess(result: ConsentSigningKeyInfo) { }
+        override fun onFailure(error: MyAccountException) { }
+    })
+
+myAccountClient.deleteConsentSigningKey(kid)
+    .start(object : Callback<Void?, MyAccountException> {
+        override fun onSuccess(result: Void?) { }
+        override fun onFailure(error: MyAccountException) { }
+    })
+```
+<details>
+    <summary>Using coroutines</summary>
+
+```kotlin
+try {
+    val keys = myAccountClient.getConsentSigningKeys().await()
+    val info = myAccountClient.getConsentSigningKey(kid).await()
+    myAccountClient.deleteConsentSigningKey(kid).await()
+} catch (exception: MyAccountException) {
+    print("Error: ${exception.message}")
+}
+```
+</details>
+<details>
+    <summary>Using Java</summary>
+
+```java
+myAccountClient.getConsentSigningKeys()
+    .start(new Callback<List<ConsentSigningKeyInfo>, MyAccountException>() {
+        @Override
+        public void onSuccess(List<ConsentSigningKeyInfo> result) { }
+        @Override
+        public void onFailure(@NonNull MyAccountException error) { }
+    });
+
+myAccountClient.getConsentSigningKey(kid)
+    .start(new Callback<ConsentSigningKeyInfo, MyAccountException>() {
+        @Override
+        public void onSuccess(ConsentSigningKeyInfo result) { }
+        @Override
+        public void onFailure(@NonNull MyAccountException error) { }
+    });
+
+myAccountClient.deleteConsentSigningKey(kid)
+    .start(new Callback<Void, MyAccountException>() {
+        @Override
+        public void onSuccess(Void result) { }
+        @Override
+        public void onFailure(@NonNull MyAccountException error) { }
+    });
+```
+</details>
+
+#### Handle errors
+
+Check the local error first, then the HTTP status:
+
+```kotlin
+myAccountClient.approveConsent(consent, key, activity)
+    .start(object : Callback<ConsentDecision, MyAccountException> {
+        override fun onSuccess(result: ConsentDecision) { /* show success */ }
+
+        override fun onFailure(error: MyAccountException) {
+            val local = error.consentSigningError
+            when {
+                local == ConsentSigningException.USER_CANCELLED -> Unit                  // stay on the screen, no error
+                local == ConsentSigningException.LOCKED_OUT -> showMessage("Too many attempts. Try again later.")
+                local == ConsentSigningException.BIOMETRIC_UNAVAILABLE -> showMessage("Set up fingerprint or face unlock to approve.")
+                local == ConsentSigningException.KEY_INVALIDATED -> reRegisterKey()      // see "Recover from key errors"
+                local == ConsentSigningException.CONSENT_EXPIRED -> refreshConsents()
+                local != null -> showMessage("Couldn't approve. Please try again.")
+                error.statusCode == 409 -> refreshConsents()                            // already decided or expired
+                error.statusCode == 401 -> renewMyAccountToken()
+                error.statusCode == 429 -> showMessage("Please wait a moment and try again.") // no automatic retry
+                error.isNetworkError -> showMessage("Check your connection.")
+                else -> showMessage("Couldn't approve. Please try again.")
+            }
+        }
+    })
+```
+<details>
+    <summary>Using Java</summary>
+
+```java
+myAccountClient.approveConsent(consent, key, activity)
+    .start(new Callback<ConsentDecision, MyAccountException>() {
+        @Override
+        public void onSuccess(ConsentDecision result) { /* show success */ }
+
+        @Override
+        public void onFailure(@NonNull MyAccountException error) {
+            ConsentSigningException local = error.getConsentSigningError();
+            if (ConsentSigningException.USER_CANCELLED.equals(local)) {
+                // stay on the screen, no error
+            } else if (ConsentSigningException.LOCKED_OUT.equals(local)) {
+                showMessage("Too many attempts. Try again later.");
+            } else if (ConsentSigningException.BIOMETRIC_UNAVAILABLE.equals(local)) {
+                showMessage("Set up fingerprint or face unlock to approve.");
+            } else if (ConsentSigningException.KEY_INVALIDATED.equals(local)) {
+                reRegisterKey(); // see "Recover from key errors"
+            } else if (ConsentSigningException.CONSENT_EXPIRED.equals(local)) {
+                refreshConsents();
+            } else if (local != null) {
+                showMessage("Couldn't approve. Please try again.");
+            } else if (error.getStatusCode() == 409) {
+                refreshConsents(); // already decided or expired
+            } else if (error.getStatusCode() == 401) {
+                renewMyAccountToken();
+            } else if (error.getStatusCode() == 429) {
+                showMessage("Please wait a moment and try again."); // no automatic retry
+            } else if (error.isNetworkError()) {
+                showMessage("Check your connection.");
+            } else {
+                showMessage("Couldn't approve. Please try again.");
+            }
+        }
+    });
+```
+</details>
+
+Suggested app behaviour per local error (`consentSigningError`). For local errors, `getCode()` is `a0.sdk.consent_signing.<error>` (e.g. `a0.sdk.consent_signing.user_cancelled`) and `getDescription()` is the local error's message, which helps logging:
+
+| Error | Suggested app behaviour |
+|---|---|
+| `USER_CANCELLED` | Stay on the consent screen; no error message |
+| `LOCKED_OUT` | "Too many attempts, try again later". Offer the device credential if you have a device-credential key |
+| `BIOMETRIC_UNAVAILABLE` | Ask the user to set up biometrics (or a screen lock for a device-credential key), or use another key. Also thrown by `ConsentSigningKey.generate` |
+| `KEY_INVALIDATED` | Explain that the security settings changed, and register a new key |
+| `KEY_NOT_REGISTERED` / `KEY_NOT_FOUND` / `KEY_BELONGS_TO_ANOTHER_USER` | Run key setup again |
+| `CONSENT_EXPIRED` | Refresh the consent list |
+| `NOT_A_RICH_CONSENT` | Developer error: approve consents without `authorization_details` with the unsigned `approveConsent(consent)` |
+| `HARDWARE_UNAVAILABLE` / `PROTECTION_UNSUPPORTED` | The device can't support this protection: choose another, or show an "unsupported device" message |
+| `NO_ACTIVITY` / `PROMPT_REQUIRES_ASYNC` / `SIGNING_FAILED` | Generic "Couldn't approve, try again"; log the error code (`error.getCode()`, e.g. `a0.sdk.consent_signing.signing_failed`) |
+| `SDK_NOT_INITIALIZED` | Developer error: call `Auth0.getInstance(context, ...)` at app start |
+
+Server errors are a `MyAccountException` with `consentSigningError == null`. Branch on `statusCode`; `getDescription()` has details for debugging.
+
+| `statusCode` | Meaning |
+|---|---|
+| 400 | Invalid request, e.g. an invalid JWK or signature, a payload mismatch, or an unknown `kid` |
+| 401 / 403 | Invalid token, or a missing scope |
+| 404 | Consent or key not found |
+| 409 | The consent was already decided or has expired |
+| 422 | The user already has the maximum number of keys (8) |
+| 429 | Rate limited |

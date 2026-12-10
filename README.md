@@ -355,6 +355,28 @@ client.updateUserProfile(UpdateUserProfileRequest(givenName = "Jane")).await()
 
 See the [full usage example](examples/my-account-api.md#get-the-user-profile-beta) for callback, coroutine and Java samples.
 
+### My Account API: consents [EA]
+
+> [!NOTE]
+> Consents and consent signing keys are currently in Early Access. They might change before General Availability, and the feature must be enabled for your tenant.
+
+Let the user approve or deny consent requests, and sign approvals of rich consents (with `authorization_details`) with a device-bound key in the Android Keystore for non-repudiation. Show the consent to the user before approving it. The key APIs need `Auth0.getInstance(context, ...)` (an overload that takes a `Context`) at app start.
+
+```kotlin
+val client = MyAccountAPIClient(account, accessToken)
+
+// Once per device: create and register a biometric-protected key
+val key = ConsentSigningKey.load("biometric")
+    ?: ConsentSigningKey.generate("biometric", ConsentSigningProtection.BIOMETRIC)
+if (key.kid == null) client.registerConsentSigningKey(key, "Pixel 9").await()
+
+// Approve with a signature (shows the biometric prompt)
+val consent = client.getConsent(consentId).await()
+client.approveConsent(consent, key, activity).await()
+```
+
+See the [full usage example](examples/my-account-api.md#consents-ea) for prerequisites, unsigned approval, deny, key management, error handling, callback, coroutine and Java samples.
+
 ## Credentials Manager
 
 This library ships with two additional classes that help you manage the Credentials received during authentication.
