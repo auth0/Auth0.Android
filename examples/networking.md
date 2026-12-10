@@ -14,7 +14,7 @@ val netClient = DefaultClient.Builder()
     .callTimeout(120) 
     .build()
 
-val account = Auth0.initialize(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}")
+val account = Auth0.getInstance(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}")
 account.networkingClient = netClient
 ```
 
@@ -28,7 +28,7 @@ DefaultClient netClient = new DefaultClient.Builder()
     .writeTimeout(30)
     .callTimeout(120)
     .build();
-Auth0 account = Auth0.initialize(context, "client id", "domain");
+Auth0 account = Auth0.getInstance(context, "client id", "domain");
 account.setNetworkingClient(netClient);
 ```
 </details>
@@ -40,7 +40,7 @@ val netClient = DefaultClient.Builder()
     .enableLogging(true)
     .build()
 
-val account = Auth0.initialize(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}")
+val account = Auth0.getInstance(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}")
 account.networkingClient = netClient
 ```
 
@@ -60,7 +60,7 @@ val netClient = DefaultClient.Builder()
 DefaultClient netClient = new DefaultClient.Builder()
     .enableLogging(true)
     .build();
-Auth0 account = Auth0.initialize(context, "client id", "domain");
+Auth0 account = Auth0.getInstance(context, "client id", "domain");
 account.setNetworkingClient(netClient);
 ```
 </details>
@@ -72,7 +72,7 @@ val netClient = DefaultClient.Builder()
     .defaultHeaders(mapOf("{HEADER-NAME}" to "{HEADER-VALUE}"))
     .build()
 
-val account = Auth0.initialize(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}")
+val account = Auth0.getInstance(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}")
 account.networkingClient = netClient
 ```
 
@@ -86,7 +86,7 @@ defaultHeaders.put("{HEADER-NAME}", "{HEADER-VALUE}");
 DefaultClient netClient = new DefaultClient.Builder()
     .defaultHeaders(defaultHeaders)
     .build();
-Auth0 account = Auth0.initialize(context, "client id", "domain");
+Auth0 account = Auth0.getInstance(context, "client id", "domain");
 account.setNetworkingClient(netClient);
 ```
 </details>
@@ -106,7 +106,7 @@ class CustomNetClient : NetworkingClient {
     }
 }
 
-val account = Auth0.initialize(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}")
+val account = Auth0.getInstance(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}")
 account.networkingClient = CustomNetClient()
 ```
 
@@ -125,7 +125,7 @@ class CustomNetClient extends NetworkingClient {
    }  
 };
 
-Auth0 account = Auth0.initialize(context, "client id", "domain");
+Auth0 account = Auth0.getInstance(context, "client id", "domain");
 account.networkingClient = new CustomNetClient();
 ```
 </details>

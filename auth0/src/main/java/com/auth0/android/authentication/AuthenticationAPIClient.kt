@@ -47,7 +47,7 @@ import java.util.concurrent.Executor
 /**
  * API client for Auth0 Authentication API.
  * ```
- * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
+ * val auth0 = Auth0.getInstance(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
  * val client = AuthenticationAPIClient(auth0)
  * ```
  *
@@ -74,7 +74,7 @@ public class AuthenticationAPIClient @VisibleForTesting(otherwise = VisibleForTe
      * Example usage:
      *
      * ```
-     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.getInstance(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val client = AuthenticationAPIClient(auth0)
      * ```
      * @param auth0 account information

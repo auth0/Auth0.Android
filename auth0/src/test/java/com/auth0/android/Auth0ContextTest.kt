@@ -14,8 +14,9 @@ import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 
+/** The `getInstance` overloads that take a [Context] and store the application context. */
 @RunWith(RobolectricTestRunner::class)
-public class Auth0InitializeTest {
+public class Auth0ContextTest {
 
     private lateinit var activityContext: Context
     private lateinit var applicationContext: Context
@@ -34,8 +35,8 @@ public class Auth0InitializeTest {
     }
 
     @Test
-    public fun `initialize stores the application context, not the context passed in`() {
-        val auth0 = Auth0.initialize(activityContext, CLIENT_ID, DOMAIN)
+    public fun `getInstance with a context stores the application context, not the context passed in`() {
+        val auth0 = Auth0.getInstance(activityContext, CLIENT_ID, DOMAIN)
 
         assertThat(auth0.clientId, Matchers.`is`(CLIENT_ID))
         assertThat(auth0.domain, Matchers.`is`(DOMAIN))
@@ -43,28 +44,28 @@ public class Auth0InitializeTest {
     }
 
     @Test
-    public fun `initialize keeps the given context when it has no application context`() {
+    public fun `getInstance keeps the given context when it has no application context`() {
         val unattached = mock<Context>()
         whenever(unattached.applicationContext).thenReturn(null)
 
-        Auth0.initialize(unattached, CLIENT_ID, DOMAIN)
+        Auth0.getInstance(unattached, CLIENT_ID, DOMAIN)
 
         assertThat(Auth0.applicationContext, Matchers.sameInstance(unattached))
     }
 
     @Test
     @Suppress("DEPRECATION")
-    public fun `initialize returns the same instance as getInstance with the same arguments`() {
-        val initialized = Auth0.initialize(activityContext, CLIENT_ID, DOMAIN)
+    public fun `the context overloads return the same instance as the deprecated ones`() {
+        val withContext = Auth0.getInstance(activityContext, CLIENT_ID, DOMAIN)
 
-        assertThat(Auth0.getInstance(CLIENT_ID, DOMAIN), Matchers.sameInstance(initialized))
-        assertThat(Auth0.getInstance(CLIENT_ID, DOMAIN, null), Matchers.sameInstance(initialized))
-        assertThat(Auth0.initialize(activityContext, CLIENT_ID, DOMAIN, null), Matchers.sameInstance(initialized))
+        assertThat(Auth0.getInstance(CLIENT_ID, DOMAIN), Matchers.sameInstance(withContext))
+        assertThat(Auth0.getInstance(CLIENT_ID, DOMAIN, null), Matchers.sameInstance(withContext))
+        assertThat(Auth0.getInstance(activityContext, CLIENT_ID, DOMAIN, null), Matchers.sameInstance(withContext))
     }
 
     @Test
-    public fun `initialize with a configuration domain uses it`() {
-        val auth0 = Auth0.initialize(activityContext, CLIENT_ID, DOMAIN, CONFIG_DOMAIN)
+    public fun `getInstance with a context and a configuration domain uses it`() {
+        val auth0 = Auth0.getInstance(activityContext, CLIENT_ID, DOMAIN, CONFIG_DOMAIN)
 
         assertThat(auth0.configurationDomain, Matchers.`is`(CONFIG_DOMAIN))
         assertThat(auth0.getConfigurationUrl(), Matchers.`is`("https://$CONFIG_DOMAIN/"))
@@ -72,7 +73,7 @@ public class Auth0InitializeTest {
     }
 
     @Test
-    public fun `initialize reads the client id and domain from resources`() {
+    public fun `getInstance with only a context reads resources and stores the application context`() {
         val resources = mock<Resources>()
         whenever(activityContext.resources).thenReturn(resources)
         whenever(activityContext.packageName).thenReturn(PACKAGE_NAME)
@@ -81,7 +82,7 @@ public class Auth0InitializeTest {
         whenever(activityContext.getString(222)).thenReturn(CLIENT_ID)
         whenever(activityContext.getString(333)).thenReturn(DOMAIN)
 
-        val auth0 = Auth0.initialize(activityContext)
+        val auth0 = Auth0.getInstance(activityContext)
 
         assertThat(auth0.clientId, Matchers.`is`(CLIENT_ID))
         assertThat(auth0.getDomainUrl(), Matchers.`is`("https://$DOMAIN/"))
@@ -91,7 +92,7 @@ public class Auth0InitializeTest {
     @Test
     @Suppress("DEPRECATION")
     public fun `the stored context survives instance recreation`() {
-        val first = Auth0.initialize(activityContext, CLIENT_ID, DOMAIN)
+        val first = Auth0.getInstance(activityContext, CLIENT_ID, DOMAIN)
 
         val second = Auth0.getInstance("OTHER_CLIENT_ID", DOMAIN)
 
@@ -101,8 +102,9 @@ public class Auth0InitializeTest {
 
     @Test
     @Suppress("DEPRECATION")
-    public fun `getInstance does not store a context`() {
+    public fun `the deprecated overloads don't store a context`() {
         Auth0.getInstance(CLIENT_ID, DOMAIN)
+        Auth0.getInstance(CLIENT_ID, DOMAIN, CONFIG_DOMAIN)
 
         assertThat(Auth0.applicationContext, Matchers.nullValue())
     }
@@ -110,7 +112,7 @@ public class Auth0InitializeTest {
     @Test
     public fun `an invalid domain throws and stores no context`() {
         assertThrows(IllegalArgumentException::class.java) {
-            Auth0.initialize(activityContext, CLIENT_ID, "http://$DOMAIN")
+            Auth0.getInstance(activityContext, CLIENT_ID, "http://$DOMAIN")
         }
 
         assertThat(Auth0.applicationContext, Matchers.nullValue())
@@ -118,12 +120,12 @@ public class Auth0InitializeTest {
 
     @Test
     public fun `resetForTesting clears the stored context and instance`() {
-        val first = Auth0.initialize(activityContext, CLIENT_ID, DOMAIN)
+        val first = Auth0.getInstance(activityContext, CLIENT_ID, DOMAIN)
 
         Auth0.resetForTesting()
 
         assertThat(Auth0.applicationContext, Matchers.nullValue())
-        assertThat(Auth0.initialize(activityContext, CLIENT_ID, DOMAIN), Matchers.not(Matchers.sameInstance(first)))
+        assertThat(Auth0.getInstance(activityContext, CLIENT_ID, DOMAIN), Matchers.not(Matchers.sameInstance(first)))
     }
 
     private companion object {

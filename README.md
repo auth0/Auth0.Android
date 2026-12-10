@@ -65,17 +65,17 @@ Open your app's `AndroidManifest.xml` file and add the following permission.
 
 ### Configure the SDK
 
-First, initialize the SDK with your Application information. Call `Auth0.initialize` once at app start, for example in `Application.onCreate`. It returns the `Auth0` instance and stores the application context for features that need one.
+First, create an instance of `Auth0` with a `Context` and your Application information. Do this once at app start, for example in `Application.onCreate`. The SDK also stores the application context for features that need one.
 
 ```kotlin
-val account = Auth0.initialize(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}")
+val account = Auth0.getInstance(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}")
 ```
 
 <details>
   <summary>Using Java</summary>
 
 ```java
-Auth0 account = Auth0.initialize(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}");
+Auth0 account = Auth0.getInstance(context, "{YOUR_CLIENT_ID}", "{YOUR_DOMAIN}");
 ```
 </details>
 
@@ -94,11 +94,11 @@ Alternatively, you can save your Application information in the `strings.xml` fi
 You can then create a new Auth0 instance by passing an Android Context:
 
 ```kotlin
-val account = Auth0.initialize(context)
+val account = Auth0.getInstance(context)
 ```
 </details>
 
-> **Migrating from `Auth0.getInstance(...)`:** the `getInstance` overloads are deprecated in favour of `Auth0.initialize(context, ...)` with the same arguments plus a `Context`. They keep working unchanged and return the same instance; they will be removed in a future major version. New features that need the stored context require `initialize`.
+> **Migrating from `Auth0.getInstance(clientId, domain)`:** the `getInstance` overloads without a `Context` are deprecated. Pass a `Context` as the first argument instead, e.g. `Auth0.getInstance(context, clientId, domain)`. The deprecated overloads keep working unchanged and return the same instance; they will be removed in a future major version. New features that need the stored context require one of the overloads that take a `Context`.
 
 ### Authentication with Universal Login
 
