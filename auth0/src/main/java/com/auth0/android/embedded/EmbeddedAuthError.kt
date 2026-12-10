@@ -87,7 +87,8 @@ public sealed interface EmbeddedAuthError {
 
     /**
      * Terminal: access denied for a reason not modelled as its own case.
-     * Read [EmbeddedAuthException.description] for specifics.
+     * Read [EmbeddedAuthException.description] for specifics. When an Auth0 Action denied the flow (description
+     * `denied` or `validation_error`), [EmbeddedAuthException.customErrorMessage] has its message.
      */
     public data object AccessDenied : EmbeddedAuthError
 

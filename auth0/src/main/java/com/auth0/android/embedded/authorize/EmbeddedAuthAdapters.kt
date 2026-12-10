@@ -97,8 +97,8 @@ internal fun embeddedAuthErrorAdapter(): ErrorAdapter<EmbeddedAuthException> {
             val code = values[ERROR_KEY] as? String ?: Auth0Exception.UNKNOWN_ERROR
             val description = values[ERROR_DESCRIPTION_KEY] as? String ?: DEFAULT_DESCRIPTION
             val authSession = values[AUTH_SESSION_KEY] as? String
-            val customErrorCode = values[CUSTOM_ERROR_CODE_KEY] as? String
-            val customErrorMessage = values[CUSTOM_ERROR_MESSAGE_KEY] as? String
+            val customErrorCode = (values[CUSTOM_ERROR_CODE_KEY] as? String)?.takeIf { it.isNotEmpty() }
+            val customErrorMessage = (values[CUSTOM_ERROR_MESSAGE_KEY] as? String)?.takeIf { it.isNotEmpty() }
             @Suppress("UNCHECKED_CAST")
             val nextRaw = values[NEXT_KEY] as? List<Map<String, Any>> ?: emptyList()
 

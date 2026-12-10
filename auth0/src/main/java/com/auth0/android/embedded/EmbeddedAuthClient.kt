@@ -342,9 +342,9 @@ public class EmbeddedAuthClient private constructor(
      * If the account can't be created, the request completes with the terminal
      * [EmbeddedAuthError.InvalidRequest]; start a new flow with [authorize].
      *
-     * [customFields] are sent to the tenant's pre-user-registration Action as its `event.request.body`. Use
-     * string values; keys can't contain control, line-separator or bidirectional characters, or the flow ends with
-     * [EmbeddedAuthError.InvalidRequest]. Too many or too large fields complete with
+     * [customFields] are sent to the tenant's pre-user-registration Action. Use string values; keys can't
+     * contain control, line-separator or bidirectional characters, and values can't contain the null character,
+     * or the flow ends with [EmbeddedAuthError.InvalidRequest]. Too many or too large fields complete with
      * [EmbeddedAuthError.InsufficientAuthorization.Reason.CUSTOM_FIELDS_MAX_SIZE_EXCEEDED]; a rejection by the
      * Action with [EmbeddedAuthError.InsufficientAuthorization.Reason.VALIDATION_ERROR] and
      * [EmbeddedAuthException.customErrorMessage]; a denial ends the flow with [EmbeddedAuthError.AccessDenied].
@@ -358,7 +358,7 @@ public class EmbeddedAuthClient private constructor(
         val sentPassword = password?.takeIf { it.isNotEmpty() }
         return terminalStep(EmbeddedCapability.CONFIRM_SIGNUP) {
             if (sentPassword != null) addParameter(PASSWORD_KEY, sentPassword)
-            if (customFields.isNotEmpty()) addParameter(CUSTOM_FIELDS_KEY, customFields)
+            if (customFields.isNotEmpty()) addParameter(CUSTOM_FIELDS_KEY, customFields.toMap())
         }
     }
 
@@ -392,9 +392,9 @@ public class EmbeddedAuthClient private constructor(
      * without sending a request; the flow is unchanged. With no flow in progress it completes with
      * [EmbeddedAuthError.NoActiveSession].
      *
-     * [customFields] are sent to the tenant's pre-user-registration Action as its `event.request.body`. Use
-     * string values; keys can't contain control, line-separator or bidirectional characters, or the flow ends with
-     * [EmbeddedAuthError.InvalidRequest]. Too many or too large fields complete with
+     * [customFields] are sent to the tenant's pre-user-registration Action. Use string values; keys can't
+     * contain control, line-separator or bidirectional characters, and values can't contain the null character,
+     * or the flow ends with [EmbeddedAuthError.InvalidRequest]. Too many or too large fields complete with
      * [EmbeddedAuthError.InsufficientAuthorization.Reason.CUSTOM_FIELDS_MAX_SIZE_EXCEEDED]; a rejection by the
      * Action with [EmbeddedAuthError.InsufficientAuthorization.Reason.VALIDATION_ERROR] and
      * [EmbeddedAuthException.customErrorMessage]; a denial ends the flow with [EmbeddedAuthError.AccessDenied].
@@ -420,7 +420,7 @@ public class EmbeddedAuthClient private constructor(
         }
         return terminalStep(EmbeddedCapability.CONFIRM_SIGNUP) {
             addParameter(PASSKEY_KEY, passkey)
-            if (customFields.isNotEmpty()) addParameter(CUSTOM_FIELDS_KEY, customFields)
+            if (customFields.isNotEmpty()) addParameter(CUSTOM_FIELDS_KEY, customFields.toMap())
         }
     }
 

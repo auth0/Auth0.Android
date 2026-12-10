@@ -2492,6 +2492,17 @@ public class EmbeddedAuthClientTest {
     }
 
     @Test
+    public fun `adapter treats empty custom error values as null`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAccessDeniedWithRawFields(""""custom_error_code": "", "custom_error_message": """"")
+
+        val error = assertEmbeddedErrorSuspending { client.verifyPassword("x").await() }
+
+        assertThat(error.customErrorCode, `is`(nullValue()))
+        assertThat(error.customErrorMessage, `is`(nullValue()))
+    }
+
+    @Test
     public fun `adapter ignores custom error values that are not strings`(): Unit = runTest {
         establishSession()
         mockAPI.willReturnAccessDeniedWithRawFields(""""custom_error_code": 5, "custom_error_message": true""")
@@ -2698,7 +2709,54 @@ public class EmbeddedAuthClientTest {
 
         val body = bodyOf(mockAPI.takeRequest())
         assertThat(body.has("passkey"), `is`(true))
-        assertThat(body.getJSONObject("custom_fields").getString("ulp_name"), `is`("Jane"))
+        assertThat(body.has("password"), `is`(false))
+        val fields = body.getJSONObject("custom_fields")
+        assertThat(fields.keys().asSequence().toSet(), `is`(setOf("ulp_name")))
+        assertThat(fields.getString("ulp_name"), `is`("Jane"))
+    }
+
+    @Test
+    public fun `confirmSignup with a passkey and an empty map sends no custom_fields`(): Unit = runTest {
+        reachConfirm(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSKEY)
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+
+        client.confirmSignup(PasskeyRegistration(registrationJson()), emptyMap()).await()
+
+        val body = bodyOf(mockAPI.takeRequest())
+        assertThat(body.has("passkey"), `is`(true))
+        assertThat(body.has("custom_fields"), `is`(false))
+    }
+
+    @Test
+    public fun `confirmSignup sends the custom fields as they were when the request was built`(): Unit = runTest {
+        establishSession()
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+        val customFields = hashMapOf("ulp_name" to "Jane")
+
+        val request = client.confirmSignup("Pa55word1", customFields)
+        customFields["ulp_name"] = "Changed"
+        customFields["ulp_plan"] = "pro"
+        request.await()
+
+        val fields = bodyOf(mockAPI.takeRequest()).getJSONObject("custom_fields")
+        assertThat(fields.keys().asSequence().toSet(), `is`(setOf("ulp_name")))
+        assertThat(fields.getString("ulp_name"), `is`("Jane"))
+    }
+
+    @Test
+    public fun `confirmSignup with a passkey sends the custom fields as they were when the request was built`(): Unit = runTest {
+        reachConfirm(EmbeddedAuthMockServer.NEXT_CONFIRM_SIGNUP_PASSKEY)
+        mockAPI.willReturnAuthorizeCode()
+        mockAPI.willReturnTokens()
+        val customFields = hashMapOf("ulp_name" to "Jane")
+
+        val request = client.confirmSignup(PasskeyRegistration(registrationJson()), customFields)
+        customFields["ulp_name"] = "Changed"
+        request.await()
+
+        assertThat(bodyOf(mockAPI.takeRequest()).getJSONObject("custom_fields").getString("ulp_name"), `is`("Jane"))
     }
 
     @Test

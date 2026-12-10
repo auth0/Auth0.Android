@@ -7,7 +7,9 @@ set on `EmbeddedAuthException`:
 - `customErrorCode`: the error code the Action set, or `null`.
 
 Either can be absent. A post-login deny never sends a code; a post-login validation error and a signup deny or
-validation error can send one. The server omits empty values. Show the message to the user. Don't log the message, the code or the custom field values.
+validation error can send one. Empty values are `null`. When a post-login Action's `setPrimaryUser` target is missing,
+blocked or not linked, the flow ends with `AccessDenied` and `description == "denied"`, and `customErrorMessage` holds
+the reason the server gives instead of a message from the Action. Show the message to the user. Don't log the message, the code or the custom field values.
 
 ## After login (post-login Action)
 
@@ -155,17 +157,23 @@ embedded.confirmSignup(PasskeyRegistration(registrationJson), customFields)
 Map<String, String> customFields = new HashMap<>();
 customFields.put("ulp_name", "Jane");
 
-embedded.confirmSignup(password, customFields);                                         // password
-embedded.confirmSignupWithPasskey(new PasskeyRegistration(registrationJson), customFields); // passkey
+Callback<Credentials, EmbeddedAuthException> callback = new Callback<Credentials, EmbeddedAuthException>() {
+    @Override public void onSuccess(Credentials credentials) { /* account created and signed in */ }
+    @Override public void onFailure(@NonNull EmbeddedAuthException e) { /* branch on e.getError() as above */ }
+};
+
+embedded.confirmSignup(password, customFields).start(callback);                                    // password
+embedded.confirmSignup(null, customFields).start(callback);                                        // no password
+embedded.confirmSignupWithPasskey(new PasskeyRegistration(registrationJson), customFields).start(callback); // passkey
 ```
 </details>
 
 Limits the server enforces:
 
-- At most 100 fields, and 1000 UTF-16 units per value.
-- A total size limit. Going over any size limit completes with `Reason.CUSTOM_FIELDS_MAX_SIZE_EXCEEDED`; the flow stays
-  open, so call `confirmSignup` again with fewer or shorter fields.
-- `custom_fields` that isn't an object, or a key with control, line-separator or bidirectional characters, ends the flow
-  with `EmbeddedAuthError.InvalidRequest` (`description == "invalid_custom_fields"`); start a new flow with `authorize`.
+- At most 100 fields, 1000 UTF-16 units per value, and a total size of keys and values of at most 6000. Going over any
+  of these completes with `Reason.CUSTOM_FIELDS_MAX_SIZE_EXCEEDED`; the flow stays open, so call `confirmSignup` again
+  with fewer or shorter fields.
+- A key with control, line-separator or bidirectional characters, or a value with a null character, ends the flow with
+  `EmbeddedAuthError.InvalidRequest`; start a new flow with `authorize`.
 
 Don't put credentials in custom fields.
