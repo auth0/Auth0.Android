@@ -9,7 +9,7 @@ This version adds encryption to the data storage. Additionally, in those devices
 `SecureCredentialsManager` requires an `AuthenticationAPIClient` instance. The manager uses the supplied client for all token renewals and DPoP-bound refreshes, so configure that client first and then pass the same instance into `SecureCredentialsManager`. Create one from your `Auth0` configuration object and pass it to the manager:
 
 ```kotlin
-val account = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+val account = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
 val apiClient = AuthenticationAPIClient(account)
 val storage = SharedPreferencesStorage(this)
 val manager = SecureCredentialsManager(apiClient, this, storage)
@@ -19,7 +19,7 @@ val manager = SecureCredentialsManager(apiClient, this, storage)
   <summary>Using Java</summary>
 
 ```java
-Auth0 account = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN");
+Auth0 account = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN");
 AuthenticationAPIClient apiClient = new AuthenticationAPIClient(account);
 Storage storage = new SharedPreferencesStorage(this);
 SecureCredentialsManager manager = new SecureCredentialsManager(apiClient, this, storage);
@@ -29,7 +29,7 @@ SecureCredentialsManager manager = new SecureCredentialsManager(apiClient, this,
 To configure the `AuthenticationAPIClient` with advanced features such as DPoP, set them up on the client before passing it in:
 
 ```kotlin
-val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
 val apiClient = AuthenticationAPIClient(auth0).useDPoP(this)
 val storage = SharedPreferencesStorage(this)
 val manager = SecureCredentialsManager(apiClient, this, storage)
@@ -39,7 +39,7 @@ val manager = SecureCredentialsManager(apiClient, this, storage)
   <summary>Using Java</summary>
 
 ```java
-Auth0 auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN");
+Auth0 auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN");
 AuthenticationAPIClient apiClient = new AuthenticationAPIClient(auth0).useDPoP(this);
 Storage storage = new SharedPreferencesStorage(this);
 SecureCredentialsManager manager = new SecureCredentialsManager(apiClient, this, storage);
@@ -59,7 +59,7 @@ val localAuthenticationOptions =
         .setDeviceCredentialFallback(true)
         .setPolicy(BiometricPolicy.Session(300)) // Optional: Use session-based policy (5 minutes)
         .build()
-val account = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+val account = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
 val apiClient = AuthenticationAPIClient(account)
 val storage = SharedPreferencesStorage(this)
 val manager = SecureCredentialsManager(
@@ -78,7 +78,7 @@ LocalAuthenticationOptions localAuthenticationOptions =
                 .setDeviceCredentialFallback(true)
                 .setPolicy(new BiometricPolicy.Session(300)) // Optional: Use session-based policy (5 minutes)
                 .build();
-Auth0 account = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN");
+Auth0 account = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN");
 AuthenticationAPIClient apiClient = new AuthenticationAPIClient(account);
 Storage storage = new SharedPreferencesStorage(context);
 SecureCredentialsManager secureCredentialsManager = new SecureCredentialsManager(
@@ -90,7 +90,7 @@ SecureCredentialsManager secureCredentialsManager = new SecureCredentialsManager
 You can also combine biometric authentication with a custom `AuthenticationAPIClient`:
 
 ```kotlin
-val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
 val apiClient = AuthenticationAPIClient(auth0).useDPoP(this)
 val localAuthenticationOptions =
     LocalAuthenticationOptions.Builder()
@@ -112,7 +112,7 @@ val manager = SecureCredentialsManager(
   <summary>Using Java</summary>
 
 ```java
-Auth0 auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN");
+Auth0 auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN");
 AuthenticationAPIClient apiClient = new AuthenticationAPIClient(auth0).useDPoP(this);
 LocalAuthenticationOptions localAuthenticationOptions =
         new LocalAuthenticationOptions.Builder()

@@ -66,7 +66,7 @@ internal data class PARCodeManagerState(
                     CustomTabsOptions::class.java
                 ) ?: error("Couldn't deserialize CustomTabsOptions from Parcel")
 
-                val auth0 = Auth0.getInstance(
+                val auth0 = Auth0.getOrCreateInstance(
                     clientId = parsed.auth0ClientId,
                     domain = parsed.auth0DomainUrl,
                     configurationDomain = parsed.auth0ConfigurationUrl

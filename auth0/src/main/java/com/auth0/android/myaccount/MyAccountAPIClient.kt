@@ -49,7 +49,7 @@ import java.net.URLDecoder
  *
  * ## Usage
  * ```kotlin
- * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+ * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
  * val client = MyAccountAPIClient(auth0,accessToken)
  * ```
  *
@@ -73,7 +73,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * Example usage:
      *
      * ```
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val client = MyAccountAPIClient(auth0, accessToken)
      * ```
      * @param auth0 account information
@@ -121,7 +121,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.passkeyEnrollmentChallenge()
@@ -212,7 +212,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * // After obtaining the passkey credential from the [Credential Manager API](https://developer.android.com/identity/sign-in/credential-manager)
@@ -278,7 +278,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      *
@@ -339,7 +339,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      *
@@ -374,7 +374,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      *
@@ -431,7 +431,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      *
@@ -471,7 +471,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.getFactors()
@@ -508,7 +508,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.enrollPhone("+11234567890", "sms")
@@ -547,7 +547,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.enrollEmail("user@example.com")
@@ -581,7 +581,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.enrollTotp()
@@ -613,7 +613,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.enrollPushNotification()
@@ -646,7 +646,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.enrollRecoveryCode()
@@ -678,7 +678,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * val authMethodId = "from_enrollment_challenge"
@@ -721,7 +721,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * val authMethodId = "from_enrollment_challenge"
@@ -764,7 +764,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.enrollPassword()
@@ -808,7 +808,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * val authMethodId = "from_enrollment_challenge"
@@ -863,7 +863,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.getUserProfile()
@@ -924,7 +924,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * val request = UpdateUserProfileRequest(givenName = "Jane", nickname = "jane")
@@ -971,7 +971,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.enrollWebAuthnPlatform()
@@ -998,7 +998,7 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * ## Usage
      *
      * ```kotlin
-     * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+     * val auth0 = Auth0.initialize(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
      * val apiClient = MyAccountAPIClient(auth0, accessToken)
      *
      * apiClient.enrollWebAuthnRoaming()
