@@ -44,13 +44,25 @@ public class Auth0ContextTest {
     }
 
     @Test
-    public fun `getInstance keeps the given context when it has no application context`() {
+    public fun `getInstance stores nothing when the context has no application context`() {
         val unattached = mock<Context>()
         whenever(unattached.applicationContext).thenReturn(null)
 
+        val auth0 = Auth0.getInstance(unattached, CLIENT_ID, DOMAIN)
+
+        assertThat(auth0.clientId, Matchers.`is`(CLIENT_ID))
+        assertThat(Auth0.applicationContext, Matchers.nullValue())
+    }
+
+    @Test
+    public fun `a context without an application context keeps the one stored earlier`() {
+        val unattached = mock<Context>()
+        whenever(unattached.applicationContext).thenReturn(null)
+        Auth0.getInstance(activityContext, CLIENT_ID, DOMAIN)
+
         Auth0.getInstance(unattached, CLIENT_ID, DOMAIN)
 
-        assertThat(Auth0.applicationContext, Matchers.sameInstance(unattached))
+        assertThat(Auth0.applicationContext, Matchers.sameInstance(applicationContext))
     }
 
     @Test
