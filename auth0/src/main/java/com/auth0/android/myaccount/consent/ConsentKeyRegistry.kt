@@ -43,12 +43,12 @@ internal class ConsentKeyRegistry(private val storage: Storage) {
     internal companion object {
         internal const val PREFERENCES_NAME = "com.auth0.consent_signing_keys"
 
-        /** The registry in the app's private preferences, using the context from `Auth0.initialize`. */
+        /** The registry in the app's private preferences, using the context stored by `Auth0.getInstance(context, ...)`. */
         @Throws(ConsentSigningException::class)
         fun from(): ConsentKeyRegistry =
             ConsentKeyRegistry(SharedPreferencesStorage(storedContext(), PREFERENCES_NAME))
 
-        /** The application context stored by `Auth0.initialize`, or [ConsentSigningException.SDK_NOT_INITIALIZED]. */
+        /** The application context stored by `Auth0.getInstance(context, ...)`, or [ConsentSigningException.SDK_NOT_INITIALIZED]. */
         @Throws(ConsentSigningException::class)
         fun storedContext(): Context =
             Auth0.applicationContext ?: throw ConsentSigningException.SDK_NOT_INITIALIZED

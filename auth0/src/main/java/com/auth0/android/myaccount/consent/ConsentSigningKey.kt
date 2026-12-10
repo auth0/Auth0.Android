@@ -16,7 +16,7 @@ import java.security.Signature
  * `MyAccountAPIClient.approveConsent(...)` to approve rich consents (consents with
  * `authorization_details`) with a signature. The private key never leaves the Keystore.
  *
- * Requires `Auth0.initialize(context, ...)` at app start: the SDK uses the stored application
+ * Requires `Auth0.getInstance(context, ...)` at app start: the SDK uses the stored application
  * context for the Keystore and the key metadata. Without it, [generate], [load] and [delete]
  * throw [ConsentSigningException.SDK_NOT_INITIALIZED].
  *

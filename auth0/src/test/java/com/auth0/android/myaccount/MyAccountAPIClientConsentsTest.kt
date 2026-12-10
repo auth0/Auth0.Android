@@ -644,7 +644,7 @@ public class MyAccountAPIClientConsentsTest {
 
     private val auth0: Auth0
         get() {
-            val auth0 = Auth0.initialize(context, CLIENT_ID, mockAPI.domain, mockAPI.domain)
+            val auth0 = Auth0.getInstance(context, CLIENT_ID, mockAPI.domain, mockAPI.domain)
             auth0.networkingClient = testClient
             return auth0
         }

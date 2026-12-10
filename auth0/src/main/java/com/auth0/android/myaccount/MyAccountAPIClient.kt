@@ -1405,7 +1405,8 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * entry and metadata. Keys of other devices are only removed from Auth0. If the request
      * fails, nothing local changes.
      *
-     * Requires `Auth0.initialize(context, ...)`: otherwise the request fails with
+     * Requires `Auth0.getInstance(context, ...)` (an overload that takes a `Context`): otherwise
+     * the request fails with
      * [ConsentSigningException.SDK_NOT_INITIALIZED] and nothing is sent.
      *
      * ## Availability

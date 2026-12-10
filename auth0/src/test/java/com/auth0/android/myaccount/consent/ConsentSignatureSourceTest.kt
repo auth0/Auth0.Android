@@ -46,7 +46,7 @@ public class ConsentSignatureSourceTest {
     @Before
     public fun setUp() {
         context = RuntimeEnvironment.getApplication()
-        Auth0.initialize(context, "CLIENT_ID", "samples.auth0.com")
+        Auth0.getInstance(context, "CLIENT_ID", "samples.auth0.com")
         keyStore = FakeConsentKeyStore()
         ConsentSigningKey.defaultKeyStore = keyStore
         activity = mock()

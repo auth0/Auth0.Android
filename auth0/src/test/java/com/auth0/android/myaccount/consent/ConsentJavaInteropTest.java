@@ -44,9 +44,9 @@ public class ConsentJavaInteropTest {
     @SuppressWarnings("unused")
     private void javaCallSites(MyAccountAPIClient client, Context context, FragmentActivity activity,
                                Consent consent, ConsentSigner signer) {
-        Auth0 auth0 = Auth0.initialize(context);
-        Auth0.initialize(context, "client", "domain");
-        Auth0.initialize(context, "client", "domain", null);
+        Auth0 auth0 = Auth0.getInstance(context);
+        Auth0.getInstance(context, "client", "domain");
+        Auth0.getInstance(context, "client", "domain", null);
         ConsentSigningKey key = ConsentSigningKey.generate("bio", ConsentSigningProtection.BIOMETRIC);
         ConsentSigningKey.generate("dev", ConsentSigningProtection.NONE, true);
         ConsentSigningKey loaded = ConsentSigningKey.load("bio");

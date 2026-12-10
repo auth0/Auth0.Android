@@ -870,7 +870,7 @@ Which `approveConsent` to use:
 | The My Account API activated, with a client grant for your app covering `read:me:consents`, `create:me:consents`, `create:me:consent_signing_keys`, `read:me:consent_signing_keys`, `delete:me:consent_signing_keys` | Tenant admin | Auth0 Dashboard > Applications > APIs > Auth0 My Account API > Application Access |
 | `my-account` in the application's `async_approval_notification_channels` | Tenant admin | Management API (application settings) |
 | Optional: `require_consent_non_repudiation` on the API, so Auth0 rejects unsigned approvals | Tenant admin | Management API (resource server) |
-| `Auth0.initialize(context, ...)` called once at app start, e.g. in `Application.onCreate` | App developer | App code. Without it, the key APIs fail with `ConsentSigningException.SDK_NOT_INITIALIZED` |
+| `Auth0.getInstance(context, ...)` (an overload that takes a `Context`) called once at app start, e.g. in `Application.onCreate` | App developer | App code. Without it, the key APIs fail with `ConsentSigningException.SDK_NOT_INITIALIZED` |
 | A real device for hardware-backed keys (emulators usually have none) | App developer | — |
 
 No manifest or Gradle changes are needed: the SDK already includes `androidx.biometric`.
@@ -880,7 +880,7 @@ Biometric or device-credential keys need a `FragmentActivity` to show the prompt
 #### Create and register a consent signing key
 **Scopes required:** `create:me:consent_signing_keys`
 
-Call `Auth0.initialize(context, ...)` at app start first: the key APIs use the application context it stores.
+Create the `Auth0` instance with `Auth0.getInstance(context, ...)` at app start first: the key APIs use the application context it stores.
 
 `ConsentSigningKey.generate()` creates a P-256 key in StrongBox or the TEE. It throws `ConsentSigningException`, e.g. `HARDWARE_UNAVAILABLE` on devices without a hardware-backed Keystore, `PROTECTION_UNSUPPORTED` for `DEVICE_CREDENTIAL` below API 30, or `BIOMETRIC_UNAVAILABLE` when the device can't authenticate the user for that protection (no fingerprint or face enrolled for `BIOMETRIC`, no screen lock for `DEVICE_CREDENTIAL`). Pass `allowSoftwareKey = true` to accept a software key on emulators; it is ignored unless your app is debuggable.
 
@@ -951,7 +951,7 @@ Keys survive logout: a key identifies the device, not the session, and it's regi
 | `register` fails with 422 | `MyAccountException` (422) | The user has 8 keys. List them with `getConsentSigningKeys()`, delete an unused one with `deleteConsentSigningKey(kid)`, then retry |
 | `register` timed out, but Auth0 may have created the key | `MyAccountException` (network) | Retry with the same key. Then delete any duplicate with the same `deviceIdentifier` from `getConsentSigningKeys()` |
 | A new biometric was enrolled | `KEY_INVALIDATED` | `deleteConsentSigningKey(key.kid)`, then `generate` and `register` a new key |
-| Key API used before `Auth0.initialize` | `SDK_NOT_INITIALIZED` | Call `Auth0.initialize(context, ...)` at app start |
+| Key API used before the SDK stored a context | `SDK_NOT_INITIALIZED` | Call `Auth0.getInstance(context, ...)` at app start |
 | Approve with a key that has no `kid` | `KEY_NOT_REGISTERED` | Register the key first |
 | Key registered for another user | `KEY_BELONGS_TO_ANOTHER_USER` | Generate and register a new key, with a different label, for this user |
 
@@ -1335,7 +1335,7 @@ Suggested app behaviour per local error (`consentSigningError`). For local error
 | `NOT_A_RICH_CONSENT` | Developer error: approve consents without `authorization_details` with the unsigned `approveConsent(consent)` |
 | `HARDWARE_UNAVAILABLE` / `PROTECTION_UNSUPPORTED` | The device can't support this protection: choose another, or show an "unsupported device" message |
 | `NO_ACTIVITY` / `PROMPT_REQUIRES_ASYNC` / `SIGNING_FAILED` | Generic "Couldn't approve, try again"; log the error code (`error.getCode()`, e.g. `a0.sdk.consent_signing.signing_failed`) |
-| `SDK_NOT_INITIALIZED` | Developer error: call `Auth0.initialize(context, ...)` at app start |
+| `SDK_NOT_INITIALIZED` | Developer error: call `Auth0.getInstance(context, ...)` at app start |
 
 Server errors are a `MyAccountException` with `consentSigningError == null`. Branch on `statusCode`; `getDescription()` has details for debugging.
 
