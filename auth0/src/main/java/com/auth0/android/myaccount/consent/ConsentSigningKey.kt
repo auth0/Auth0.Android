@@ -1,0 +1,237 @@
+package com.auth0.android.myaccount.consent
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import androidx.annotation.VisibleForTesting
+import java.security.GeneralSecurityException
+import java.security.Signature
+
+/**
+ * A device-bound ES256 key, kept in the Android Keystore, that signs consent approvals.
+ *
+ * Generate a key once per protection factor, register it with
+ * `MyAccountAPIClient.registerConsentSigningKey(...)`, and pass it to
+ * `MyAccountAPIClient.approveConsent(...)` to approve rich consents (consents with
+ * `authorization_details`) with a signature. The private key never leaves the Keystore.
+ *
+ * Requires `Auth0.initialize(context, ...)` at app start: the SDK uses the stored application
+ * context for the Keystore and the key metadata. Without it, [generate], [load] and [delete]
+ * throw [ConsentSigningException.SDK_NOT_INITIALIZED].
+ *
+ * Local keys and their metadata survive logout. Delete them with [delete] (this device only) or
+ * `MyAccountAPIClient.deleteConsentSigningKey(kid)` (Auth0 and this device).
+ *
+ * ## Availability
+ *
+ * This feature is currently in Early Access. It might change before General Availability, and
+ * it must be enabled for your tenant.
+ */
+public class ConsentSigningKey internal constructor(
+    /** The app-chosen label that identifies this key on the device. */
+    public val label: String,
+    /** How the user must authenticate before each signature. */
+    public val protection: ConsentSigningProtection,
+    /** Whether the key lives in secure hardware (TEE or StrongBox). Auth0 doesn't attest keys. */
+    public val isHardwareBacked: Boolean,
+    private val registry: ConsentKeyRegistry,
+    private val keyStore: ConsentKeyStore
+) {
+
+    /** The identifier Auth0 assigned when the key was registered, or `null` until then. */
+    public val kid: String?
+        get() = registry.kid(label)
+
+    internal val registeredSubject: String?
+        get() = registry.subject(label)
+
+    internal val requiresUserAuthentication: Boolean
+        get() = protection != ConsentSigningProtection.NONE
+
+    internal fun saveRegistration(kid: String, subject: String?) {
+        registry.saveRegistration(label, kid, subject)
+    }
+
+    /** The public key as the JWK the register endpoint expects. */
+    internal fun publicJwk(): Map<String, String> {
+        val publicKey = keyStore.publicKey(aliasFor(label))
+            ?: throw ConsentSigningException.KEY_NOT_FOUND
+        return ConsentJws.jwk(publicKey)
+    }
+
+    /** A `SHA256withECDSA` [Signature] initialised for signing with this key. */
+    internal fun initSignature(): Signature {
+        val privateKey = keyStore.privateKey(aliasFor(label))
+            ?: throw ConsentSigningException.KEY_NOT_FOUND
+        return try {
+            Signature.getInstance(SIGNATURE_ALGORITHM).apply { initSign(privateKey) }
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            throw ConsentSigningException(ConsentSigningException.Code.KEY_INVALIDATED, e)
+        } catch (e: GeneralSecurityException) {
+            throw ConsentSigningException(ConsentSigningException.Code.SIGNING_FAILED, e)
+        }
+    }
+
+    public companion object {
+        private const val ALIAS_PREFIX = "auth0.consent."
+        private const val SIGNATURE_ALGORITHM = "SHA256withECDSA"
+
+        @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+        internal var defaultKeyStore: ConsentKeyStore = AndroidConsentKeyStore()
+
+        internal fun aliasFor(label: String): String = ALIAS_PREFIX + label
+
+        /**
+         * Generates a new consent signing key in the Android Keystore. StrongBox is used when the
+         * device has it, otherwise the TEE.
+         *
+         * This is a local, synchronous operation: no network and no UI.
+         *
+         * ## Recovery
+         *
+         * - [ConsentSigningException.KEY_ALREADY_EXISTS]: use [load], or [delete] the label first
+         *   to replace the key. A registered key is never replaced silently. If [load] returns
+         *   `null` for this label, the key lost its metadata: [delete] it and generate again.
+         * - [ConsentSigningException.KEY_INVALIDATED] later, when signing (e.g. a new fingerprint
+         *   was enrolled): call `MyAccountAPIClient.deleteConsentSigningKey(key.kid)`, then
+         *   generate and register a new key.
+         * - [ConsentSigningException.BIOMETRIC_UNAVAILABLE]: the device can't authenticate the user
+         *   for this protection (no biometric enrolled, or no screen lock). Ask the user to set one
+         *   up, or choose another protection.
+         * - [ConsentSigningException.HARDWARE_UNAVAILABLE] or
+         *   [ConsentSigningException.PROTECTION_UNSUPPORTED]: choose another protection, or tell
+         *   the user the device isn't supported.
+         *
+         * ## Availability
+         *
+         * This feature is currently in Early Access. It might change before General
+         * Availability, and it must be enabled for your tenant.
+         *
+         * @param label an app-chosen label for the key, e.g. `"biometric"`.
+         * @param protection how the user must authenticate before each signature.
+         * [ConsentSigningProtection.DEVICE_CREDENTIAL] requires API 30+.
+         * @param allowSoftwareKey keep the key even if it isn't hardware-backed. Only honoured
+         * when the host app is debuggable (e.g. emulators); ignored in release builds.
+         * @return the new key. Register it before using it to sign.
+         * @throws ConsentSigningException [ConsentSigningException.KEY_ALREADY_EXISTS] if the
+         * label is in use (call [delete] first), [ConsentSigningException.PROTECTION_UNSUPPORTED],
+         * [ConsentSigningException.BIOMETRIC_UNAVAILABLE],
+         * [ConsentSigningException.HARDWARE_UNAVAILABLE], [ConsentSigningException.SDK_NOT_INITIALIZED]
+         * or [ConsentSigningException.SIGNING_FAILED].
+         */
+        @JvmStatic
+        @JvmOverloads
+        @Throws(ConsentSigningException::class)
+        public fun generate(
+            label: String,
+            protection: ConsentSigningProtection,
+            allowSoftwareKey: Boolean = false
+        ): ConsentSigningKey {
+            val context = ConsentKeyRegistry.storedContext()
+            val keyStore = defaultKeyStore
+            val alias = aliasFor(label)
+            if (keyStore.contains(alias)) {
+                throw ConsentSigningException.KEY_ALREADY_EXISTS
+            }
+            if (protection == ConsentSigningProtection.DEVICE_CREDENTIAL &&
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+            ) {
+                throw ConsentSigningException.PROTECTION_UNSUPPORTED
+            }
+            keyStore.generate(context, alias, protection)
+
+            val isHardwareBacked = try {
+                keyStore.isHardwareBacked(alias)
+            } catch (e: ConsentSigningException) {
+                keyStore.delete(alias)
+                throw e
+            }
+            if (!isHardwareBacked && !(allowSoftwareKey && isDebuggable(context))) {
+                keyStore.delete(alias)
+                throw ConsentSigningException.HARDWARE_UNAVAILABLE
+            }
+
+            val registry = ConsentKeyRegistry.from()
+            registry.clear(label)
+            registry.saveProtection(label, protection)
+            return ConsentSigningKey(label, protection, isHardwareBacked, registry, keyStore)
+        }
+
+        /**
+         * Loads a key generated earlier with [generate].
+         *
+         * ## Availability
+         *
+         * This feature is currently in Early Access. It might change before General
+         * Availability, and it must be enabled for your tenant.
+         *
+         * If the Keystore still holds a key for [label] but its metadata is gone (for example after
+         * the app's preferences were cleared or restored from a backup), this returns `null` while
+         * [generate] fails with [ConsentSigningException.KEY_ALREADY_EXISTS]. Call [delete] for the
+         * label, then [generate] and register a new key.
+         *
+         * @param label the label used when the key was generated.
+         * @return the key, or `null` if there is no usable key for this label.
+         * @throws ConsentSigningException [ConsentSigningException.SDK_NOT_INITIALIZED], or
+         * [ConsentSigningException.SIGNING_FAILED] if the Keystore can't be read.
+         */
+        @JvmStatic
+        @Throws(ConsentSigningException::class)
+        public fun load(label: String): ConsentSigningKey? {
+            val registry = ConsentKeyRegistry.from()
+            val keyStore = defaultKeyStore
+            val alias = aliasFor(label)
+            if (!keyStore.contains(alias)) {
+                return null
+            }
+            val protection = registry.protection(label) ?: return null
+            return ConsentSigningKey(
+                label,
+                protection,
+                keyStore.isHardwareBacked(alias),
+                registry,
+                keyStore
+            )
+        }
+
+        /**
+         * Deletes the key and its metadata from this device only. The key stays registered with
+         * Auth0; use `MyAccountAPIClient.deleteConsentSigningKey(kid)` to remove both.
+         *
+         * ## Availability
+         *
+         * This feature is currently in Early Access. It might change before General
+         * Availability, and it must be enabled for your tenant.
+         *
+         * @param label the label used when the key was generated.
+         * @throws ConsentSigningException [ConsentSigningException.SDK_NOT_INITIALIZED], or
+         * [ConsentSigningException.SIGNING_FAILED] if the Keystore entry can't be deleted.
+         */
+        @JvmStatic
+        @Throws(ConsentSigningException::class)
+        public fun delete(label: String) {
+            val registry = ConsentKeyRegistry.from()
+            defaultKeyStore.delete(aliasFor(label))
+            registry.clear(label)
+        }
+
+        /**
+         * Deletes the local key registered under [kid], if this device holds it. Keys of other
+         * devices have no local entry, so nothing changes for them.
+         */
+        @Throws(ConsentSigningException::class)
+        internal fun deleteLocalKey(kid: String) {
+            val registry = ConsentKeyRegistry.from()
+            val label = registry.labelForKid(kid) ?: return
+            if (registry.kid(label) != kid) {
+                return
+            }
+            defaultKeyStore.delete(aliasFor(label))
+            registry.clear(label)
+        }
+
+        private fun isDebuggable(context: Context): Boolean =
+            (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
+}

@@ -1,0 +1,203 @@
+package com.auth0.android.myaccount.consent
+
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricManager.Authenticators
+import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
+import com.auth0.android.authentication.storage.BiometricAuthenticator
+import com.auth0.android.callback.Callback
+import org.hamcrest.MatcherAssert.assertThat
+import org.hamcrest.Matchers
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.security.KeyPair
+import java.security.Signature
+
+@RunWith(RobolectricTestRunner::class)
+public class ConsentPromptSignerTest {
+
+    private lateinit var activity: FragmentActivity
+    private lateinit var biometricManager: BiometricManager
+    private lateinit var keyPair: KeyPair
+    private lateinit var signature: Signature
+    private lateinit var prompt: BiometricPrompt
+    private var promptCallback: BiometricPrompt.AuthenticationCallback? = null
+    private val result = Result()
+
+    private class Launch(
+        val promptInfo: BiometricPrompt.PromptInfo,
+        val cryptoObject: BiometricPrompt.CryptoObject,
+        val callback: BiometricPrompt.AuthenticationCallback
+    )
+
+    private class Result : Callback<ByteArray, ConsentSigningException> {
+        var signature: ByteArray? = null
+        var error: ConsentSigningException? = null
+        override fun onSuccess(result: ByteArray) {
+            signature = result
+        }
+
+        override fun onFailure(error: ConsentSigningException) {
+            this.error = error
+        }
+    }
+
+    private val signer by lazy {
+        ConsentPromptSigner { host ->
+            BiometricAuthenticator(host, biometricManager) { _, callback ->
+                promptCallback = callback
+                prompt
+            }
+        }
+    }
+
+    /** The prompt that was shown, or `null` if none was. */
+    private val launched: Launch?
+        get() {
+            val callback = promptCallback ?: return null
+            val info = argumentCaptor<BiometricPrompt.PromptInfo>()
+            val crypto = argumentCaptor<BiometricPrompt.CryptoObject>()
+            verify(prompt).authenticate(info.capture(), crypto.capture())
+            return Launch(info.firstValue, crypto.firstValue, callback)
+        }
+
+    @Before
+    public fun setUp() {
+        activity = mock()
+        biometricManager = mock()
+        prompt = mock()
+        whenever(biometricManager.canAuthenticate(any())).thenReturn(BiometricManager.BIOMETRIC_SUCCESS)
+        keyPair = FakeConsentKeyStore.newKeyPair()
+        signature = Signature.getInstance("SHA256withECDSA").apply { initSign(keyPair.private) }
+    }
+
+    private fun sign(protection: ConsentSigningProtection, options: ConsentPromptOptions = ConsentPromptOptions()): () -> Unit =
+        signer.sign(activity, protection, options, signature, INPUT, result)
+
+    @Test
+    public fun `biometric keys prompt for strong biometrics with a negative button`() {
+        sign(ConsentSigningProtection.BIOMETRIC, ConsentPromptOptions("Approve", "Sub", "Desc", "No"))
+
+        val info = launched!!.promptInfo
+        assertThat(info.allowedAuthenticators, Matchers.`is`(Authenticators.BIOMETRIC_STRONG))
+        assertThat(info.title.toString(), Matchers.`is`("Approve"))
+        assertThat(info.subtitle.toString(), Matchers.`is`("Sub"))
+        assertThat(info.description.toString(), Matchers.`is`("Desc"))
+        assertThat(info.negativeButtonText.toString(), Matchers.`is`("No"))
+        assertThat(launched!!.cryptoObject.signature, Matchers.sameInstance(signature))
+    }
+
+    @Test
+    @Config(sdk = [30])
+    public fun `device credential keys prompt for the device credential without a negative button`() {
+        sign(ConsentSigningProtection.DEVICE_CREDENTIAL)
+
+        val info = launched!!.promptInfo
+        assertThat(info.allowedAuthenticators, Matchers.`is`(Authenticators.DEVICE_CREDENTIAL))
+        assertThat(info.title.toString(), Matchers.`is`("Confirm your approval"))
+        assertThat(info.negativeButtonText.toString(), Matchers.`is`(""))
+    }
+
+    @Test
+    public fun `success signs the input with the authorized signature`() {
+        sign(ConsentSigningProtection.BIOMETRIC)
+        val prompt = launched!!
+        val authResult = mock<BiometricPrompt.AuthenticationResult>()
+        whenever(authResult.cryptoObject).thenReturn(prompt.cryptoObject)
+
+        prompt.callback.onAuthenticationSucceeded(authResult)
+
+        assertThat(result.error, Matchers.nullValue())
+        val verifier = Signature.getInstance("SHA256withECDSAinP1363Format").apply {
+            initVerify(keyPair.public)
+            update(INPUT)
+        }
+        assertThat(verifier.verify(result.signature), Matchers.`is`(true))
+    }
+
+    @Test
+    public fun `success fails with SIGNING_FAILED when the signature can't be produced`() {
+        sign(ConsentSigningProtection.BIOMETRIC)
+        val authResult = mock<BiometricPrompt.AuthenticationResult>()
+        // A Signature that was never initialised throws SignatureException.
+        whenever(authResult.cryptoObject).thenReturn(
+            BiometricPrompt.CryptoObject(Signature.getInstance("SHA256withECDSA"))
+        )
+
+        launched!!.callback.onAuthenticationSucceeded(authResult)
+
+        assertThat(result.error, Matchers.`is`(ConsentSigningException.SIGNING_FAILED))
+    }
+
+    @Test
+    public fun `fails with BIOMETRIC_UNAVAILABLE without showing a prompt`() {
+        whenever(biometricManager.canAuthenticate(any())).thenReturn(BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED)
+
+        sign(ConsentSigningProtection.BIOMETRIC)
+
+        assertThat(launched, Matchers.nullValue())
+        assertThat(result.error, Matchers.`is`(ConsentSigningException.BIOMETRIC_UNAVAILABLE))
+    }
+
+    @Test
+    public fun `prompt errors are mapped`() {
+        sign(ConsentSigningProtection.BIOMETRIC)
+        launched!!.callback.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "")
+        assertThat(result.error, Matchers.`is`(ConsentSigningException.USER_CANCELLED))
+
+        val expected = mapOf(
+            BiometricPrompt.ERROR_NEGATIVE_BUTTON to ConsentSigningException.USER_CANCELLED,
+            BiometricPrompt.ERROR_CANCELED to ConsentSigningException.USER_CANCELLED,
+            BiometricPrompt.ERROR_LOCKOUT to ConsentSigningException.LOCKED_OUT,
+            BiometricPrompt.ERROR_LOCKOUT_PERMANENT to ConsentSigningException.LOCKED_OUT,
+            BiometricPrompt.ERROR_NO_BIOMETRICS to ConsentSigningException.BIOMETRIC_UNAVAILABLE,
+            BiometricPrompt.ERROR_HW_NOT_PRESENT to ConsentSigningException.BIOMETRIC_UNAVAILABLE,
+            BiometricPrompt.ERROR_HW_UNAVAILABLE to ConsentSigningException.BIOMETRIC_UNAVAILABLE,
+            BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL to ConsentSigningException.BIOMETRIC_UNAVAILABLE,
+            BiometricPrompt.ERROR_TIMEOUT to ConsentSigningException.SIGNING_FAILED
+        )
+        expected.forEach { (code, error) ->
+            assertThat(ConsentPromptSigner.mapError(code), Matchers.`is`(error))
+        }
+    }
+
+    @Test
+    public fun `the returned function cancels the prompt`() {
+        val cancel = sign(ConsentSigningProtection.BIOMETRIC)
+
+        cancel()
+
+        verify(prompt).cancelAuthentication()
+    }
+
+    @Test
+    public fun `an unrecognised biometric does not end the flow`() {
+        sign(ConsentSigningProtection.BIOMETRIC)
+
+        launched!!.callback.onAuthenticationFailed()
+
+        assertThat(result.error, Matchers.nullValue())
+        assertThat(result.signature, Matchers.nullValue())
+    }
+
+    @Test
+    @Config(sdk = [29])
+    public fun `device credential keys fail with PROTECTION_UNSUPPORTED below API 30`() {
+        sign(ConsentSigningProtection.DEVICE_CREDENTIAL)
+
+        assertThat(launched, Matchers.nullValue())
+        assertThat(result.error, Matchers.`is`(ConsentSigningException.PROTECTION_UNSUPPORTED))
+    }
+
+    private companion object {
+        private val INPUT = "header.payload".toByteArray()
+    }
+}

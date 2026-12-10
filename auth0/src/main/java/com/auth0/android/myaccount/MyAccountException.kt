@@ -2,6 +2,8 @@ package com.auth0.android.myaccount
 
 import com.auth0.android.Auth0Exception
 import com.auth0.android.NetworkErrorException
+import com.auth0.android.myaccount.consent.ConsentSigningException
+import java.util.Locale
 
 public class MyAccountException @JvmOverloads constructor(
     message: String,
@@ -60,11 +62,18 @@ public class MyAccountException @JvmOverloads constructor(
     /**
      * Auth0 error code if the server returned one or an internal library code (e.g.: when the server could not be reached)
      *
+     * For a local consent error ([consentSigningError] is set) this is
+     * `a0.sdk.consent_signing.<error>`, e.g. `a0.sdk.consent_signing.user_cancelled`.
+     *
      * @return the error code.
      */
     @Suppress("MemberVisibilityCanBePrivate")
     public fun getCode(): String {
-        return if (code != null) code!! else UNKNOWN_ERROR
+        code?.let { return it }
+        consentSigningError?.let {
+            return CONSENT_SIGNING_CODE_PREFIX + it.code.name.lowercase(Locale.ROOT)
+        }
+        return UNKNOWN_ERROR
     }
 
     /**
@@ -78,6 +87,7 @@ public class MyAccountException @JvmOverloads constructor(
         if (description != null) {
             return description!!
         }
+        consentSigningError?.message?.let { return it }
         return if (UNKNOWN_ERROR == getCode()) {
             String.format("Received error with code %s", getCode())
         } else "Failed with unknown error"
@@ -97,6 +107,18 @@ public class MyAccountException @JvmOverloads constructor(
     public val isNetworkError: Boolean
         get() = cause is NetworkErrorException
 
+    /**
+     * The local error when a consent request failed before reaching the server, e.g. the user
+     * cancelled the authentication prompt. `null` for server and network errors.
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     */
+    public val consentSigningError: ConsentSigningException?
+        get() = cause as? ConsentSigningException
+
 
     public data class ValidationError(
         val detail: String?,
@@ -111,6 +133,7 @@ public class MyAccountException @JvmOverloads constructor(
         private const val DESCRIPTION_KEY = "description"
         private const val TITLE_KEY = "title"
         private const val DETAIL_KEY = "detail"
+        private const val CONSENT_SIGNING_CODE_PREFIX = "a0.sdk.consent_signing."
         private const val DEFAULT_MESSAGE =
             "An error occurred when trying to authenticate with the server."
     }
