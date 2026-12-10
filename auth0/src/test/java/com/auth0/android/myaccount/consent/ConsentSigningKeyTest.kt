@@ -27,7 +27,7 @@ public class ConsentSigningKeyTest {
     @Before
     public fun setUp() {
         context = RuntimeEnvironment.getApplication()
-        Auth0.initialize(context, "CLIENT_ID", "samples.auth0.com")
+        Auth0.getInstance(context, "CLIENT_ID", "samples.auth0.com")
         keyStore = FakeConsentKeyStore()
         ConsentSigningKey.defaultKeyStore = keyStore
     }
@@ -203,7 +203,7 @@ public class ConsentSigningKeyTest {
     }
 
     @Test
-    public fun `key APIs fail with SDK_NOT_INITIALIZED before Auth0 initialize`() {
+    public fun `key APIs fail with SDK_NOT_INITIALIZED before a context is stored`() {
         Auth0.resetForTesting()
 
         listOf<() -> Unit>(

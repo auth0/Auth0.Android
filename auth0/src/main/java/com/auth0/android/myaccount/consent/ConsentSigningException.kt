@@ -126,8 +126,9 @@ public class ConsentSigningException internal constructor(
         public val NO_ACTIVITY: ConsentSigningException = ConsentSigningException(Code.NO_ACTIVITY)
 
         /**
-         * A consent API that needs the application context was used before
-         * `Auth0.initialize(context, ...)`. Call it once at app start.
+         * A consent API that needs the application context was used before the SDK stored one.
+         * Call `Auth0.getInstance(context, ...)` (an overload that takes a `Context`) once at app
+         * start.
          */
         @JvmField
         public val SDK_NOT_INITIALIZED: ConsentSigningException =
@@ -158,7 +159,7 @@ public class ConsentSigningException internal constructor(
             Code.NOT_A_RICH_CONSENT -> "The consent has no authorization_details and must not be signed. Use the unsigned approveConsent."
             Code.CONSENT_EXPIRED -> "The consent has expired."
             Code.NO_ACTIVITY -> "The activity is no longer available to show the authentication prompt."
-            Code.SDK_NOT_INITIALIZED -> "The SDK is not initialized. Call Auth0.initialize(context, ...) at app start."
+            Code.SDK_NOT_INITIALIZED -> "The SDK has no application context. Call Auth0.getInstance(context, ...) at app start."
             Code.PROMPT_REQUIRES_ASYNC -> "A key that requires user authentication can't be used with execute(). Use start() or await()."
             Code.SIGNING_FAILED -> "A Keystore or signing operation failed."
         }
