@@ -1,6 +1,7 @@
 package com.auth0.android
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import com.auth0.android.request.DefaultClient
 import com.auth0.android.request.NetworkingClient
 import com.auth0.android.util.Auth0UserAgent
@@ -15,7 +16,7 @@ import java.util.concurrent.Executors
  * and it's used to obtain clients for Auth0's APIs.
  *
  * ```
- * val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+ * val auth0 = Auth0.getInstance(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
  *```
  *
  * This SDK only supports OIDC-Conformant clients, and will use Auth0's current authentication pipeline.
@@ -95,10 +96,21 @@ public open class Auth0 private constructor(
         private var instance: Auth0? = null
 
         /**
+         * The application context stored by the `getInstance` overloads that take a [Context]. Kept
+         * in the companion object, not on the instance, because the instance is recreated when the
+         * configuration changes. Only read by SDK features that need a context.
+         */
+        internal var applicationContext: Context? = null
+            private set
+
+        /**
          * Creates a new Auth0 instance with the 'com_auth0_client_id' and 'com_auth0_domain' values
          * defined in the project String resources file, if the instance with the same values doesn't exist yet and returns it.
          * If it already exists, it will return the existing instance.
          * If the values 'com_auth0_client_id' and 'com_auth0_domain' are not found in project String resources file, IllegalArgumentException will raise.
+         *
+         * Also stores the application context for SDK features that need one. Call it once at app
+         * start, e.g. in `Application.onCreate`.
          *
          * @param context a valid context
          */
@@ -106,19 +118,69 @@ public open class Auth0 private constructor(
         public fun getInstance(context: Context): Auth0 {
             val clientId = getResourceFromContext(context, "com_auth0_client_id")
             val domain = getResourceFromContext(context, "com_auth0_domain")
-            return getInstance(clientId, domain)
+            return getInstance(context, clientId, domain, null)
+        }
+
+        /**
+         * Creates a new Auth0 instance with the given clientId and domain, if it doesn't exist yet and returns it.
+         * If it already exists, it will return the existing instance.
+         *
+         * Also stores the application context for SDK features that need one. Call it once at app
+         * start, e.g. in `Application.onCreate`.
+         *
+         * @param context a valid context
+         * @param clientId of your Auth0 application
+         * @param domain of your Auth0 account
+         */
+        @JvmStatic
+        public fun getInstance(context: Context, clientId: String, domain: String): Auth0 {
+            return getInstance(context, clientId, domain, null)
+        }
+
+        /**
+         * Creates a new Auth0 instance with the given clientId, domain and configurationDomain, if it doesn't exist yet and returns it.
+         * If it already exists, it will return the existing instance.
+         *
+         * Also stores the application context (not the [context] itself, so an `Activity` can't
+         * leak) for SDK features that need one. If [context] has no application context yet (e.g.
+         * when called from `Application.attachBaseContext`), nothing is stored and any context
+         * stored earlier is kept. Call it once at app start, e.g. in `Application.onCreate`.
+         *
+         * @param context a valid context
+         * @param clientId of your Auth0 application
+         * @param domain of your Auth0 account
+         * @param configurationDomain where Auth0's configuration will be fetched
+         */
+        @JvmStatic
+        public fun getInstance(
+            context: Context,
+            clientId: String,
+            domain: String,
+            configurationDomain: String?
+        ): Auth0 {
+            val auth0 = getOrCreateInstance(clientId, domain, configurationDomain)
+            // Only an application context is stored, so an Activity can't leak. It's null before
+            // the Application is attached (e.g. in attachBaseContext) and for test doubles; nothing
+            // is stored then rather than throwing, which would break existing getInstance(context)
+            // callers. Features that need the context fail later with a clear error.
+            context.applicationContext?.let { applicationContext = it }
+            return auth0
         }
 
         /**
          * Creates a new Auth0 instance with the given clientId and domain, if it doesn't exist yet and returns it.
          * If it already exists, it will return the existing instance.
          */
+        @Deprecated(
+            message = "Pass a Context: use Auth0.getInstance(context, clientId, domain) instead.",
+            level = DeprecationLevel.WARNING
+        )
         @JvmStatic
         public fun getInstance(
             clientId: String,
             domain: String
         ): Auth0 {
-            return getInstance(clientId, domain, null)
+            return getOrCreateInstance(clientId, domain, null)
         }
 
 
@@ -126,8 +188,25 @@ public open class Auth0 private constructor(
          * Creates a new Auth0 instance with the given clientId, domain and configurationDomain, if it doesn't exist yet and returns it.
          * If it already exists, it will return the existing instance.
          */
+        @Deprecated(
+            message = "Pass a Context: use Auth0.getInstance(context, clientId, domain, configurationDomain) instead.",
+            level = DeprecationLevel.WARNING
+        )
         @JvmStatic
         public fun getInstance(
+            clientId: String,
+            domain: String,
+            configurationDomain: String?
+        ): Auth0 {
+            return getOrCreateInstance(clientId, domain, configurationDomain)
+        }
+
+        /**
+         * Creates or reuses the instance without touching the stored context. Used by the
+         * `getInstance` overloads and by SDK code that restores an instance without a context
+         * (e.g. after process death).
+         */
+        internal fun getOrCreateInstance(
             clientId: String,
             domain: String,
             configurationDomain: String?
@@ -138,6 +217,13 @@ public open class Auth0 private constructor(
                 instance = Auth0(clientId, domainUrl, configurationDomain)
             }
             return instance!!
+        }
+
+        /** Clears the stored application context and instance. For unit tests only. */
+        @VisibleForTesting
+        internal fun resetForTesting() {
+            applicationContext = null
+            instance = null
         }
 
         private fun getResourceFromContext(context: Context, resName: String): String {
