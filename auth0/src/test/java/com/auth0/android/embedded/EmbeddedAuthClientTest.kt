@@ -1207,6 +1207,14 @@ public class EmbeddedAuthClientTest {
     }
 
     @Test
+    public fun `adapter maps enrollment_expired to ENROLLMENT_EXPIRED`() {
+        val json = """{"error":"insufficient_authorization","error_description":"enrollment_expired","auth_session":"s","next":[${EmbeddedAuthMockServer.NEXT_ENROLL_PUSH}]}"""
+        val ex = embeddedAuthErrorAdapter().fromJsonResponse(403, StringReader(json))
+        val error = ex.error as EmbeddedAuthError.InsufficientAuthorization
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.ENROLLMENT_EXPIRED))
+    }
+
+    @Test
     public fun `adapter maps a recoverable too_many_requests to TOO_MANY_REQUESTS`() {
         val json = """{"error":"insufficient_authorization","error_description":"too_many_requests","auth_session":"s","next":[${EmbeddedAuthMockServer.NEXT_IDENTIFY_EMAIL}]}"""
         val ex = embeddedAuthErrorAdapter().fromJsonResponse(403, StringReader(json))
@@ -2823,6 +2831,17 @@ public class EmbeddedAuthClientTest {
         assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.AUTHORIZATION_PENDING))
         val poll = error.nextActions[0] as NextAction.VerifyOob
         assertThat(poll.uri, `is`(EmbeddedAuthMockServer.PUSH_ENROLLMENT_URI))
+    }
+
+    @Test
+    public fun `an expired push enrollment re-offers EnrollPush with ENROLLMENT_EXPIRED`(): Unit = runTest {
+        reachEnrollment(EmbeddedAuthMockServer.NEXT_VERIFY_OOB_ENROLLMENT)
+        mockAPI.willReturnRecoverable("enrollment_expired", EmbeddedAuthMockServer.NEXT_ENROLL_PUSH)
+
+        val error = assertEmbeddedErrorSuspending { client.verifyOob().await() }
+
+        assertThat(error.reason, `is`(EmbeddedAuthError.InsufficientAuthorization.Reason.ENROLLMENT_EXPIRED))
+        assertThat(error.nextActions[0], instanceOf(NextAction.EnrollPush::class.java))
     }
 
     @Test

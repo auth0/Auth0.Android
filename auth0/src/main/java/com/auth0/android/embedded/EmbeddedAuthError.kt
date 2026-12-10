@@ -57,6 +57,12 @@ public sealed interface EmbeddedAuthError {
             /** The phone message limit was reached while enrolling phone. Wait before enrolling again. */
             TOO_MANY_REQUESTS,
 
+            /**
+             * The push enrollment's QR code expired, or the enrollment was replaced or no longer exists. The new next
+             * actions offer enrollment again. Start over with [EmbeddedAuthClient.enrollPush].
+             */
+            ENROLLMENT_EXPIRED,
+
             /** Authorization is pending (e.g., push notification awaiting user approval). Retry after a delay. */
             AUTHORIZATION_PENDING,
 

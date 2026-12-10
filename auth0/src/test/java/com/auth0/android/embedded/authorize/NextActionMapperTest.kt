@@ -151,11 +151,11 @@ public class NextActionMapperTest {
     }
 
     @Test
-    public fun testConfirmTotpReadsSecretIssuerAndAccountNameFromARealUri() {
-        val uri = "otpauth://totp/Prince%20Japan:prince.mathew%40okta.com?secret=MVCVEVCULVMCCZLXPU3TUPZWIJSVCJLG&issuer=Prince%20Japan&algorithm=SHA1&digits=6&period=30"
+    public fun testConfirmTotpReadsSecretIssuerAndAccountNameFromAnEncodedUri() {
+        val uri = "otpauth://totp/Example%20Corp:jane%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example%20Corp&algorithm=SHA1&digits=6&period=30"
         val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
 
-        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "MVCVEVCULVMCCZLXPU3TUPZWIJSVCJLG", "Prince Japan", "prince.mathew@okta.com"))))
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "JBSWY3DPEHPK3PXP", "Example Corp", "jane@example.com"))))
     }
 
     @Test

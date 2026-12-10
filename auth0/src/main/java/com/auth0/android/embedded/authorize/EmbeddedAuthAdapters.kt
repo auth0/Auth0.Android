@@ -39,6 +39,7 @@ private const val PASSWORD_NOT_ACCEPTED = "password_not_accepted"
 private const val INVALID_PASSWORD = "invalid_password"
 private const val PASSKEY_REGISTRATION_FAILED = "passkey_registration_failed"
 private const val INVALID_PHONE = "invalid_phone"
+private const val ENROLLMENT_EXPIRED = "enrollment_expired"
 private const val TOO_MANY_RESEND_ATTEMPTS = "too_many_resend_attempts"
 private const val INVALID_GRANT = "invalid_grant"
 private const val INVALID_REQUEST = "invalid_request"
@@ -158,6 +159,7 @@ internal fun embeddedAuthErrorAdapter(): ErrorAdapter<EmbeddedAuthException> {
             PASSKEY_REGISTRATION_FAILED -> EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED
             INVALID_PHONE -> EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PHONE
             TOO_MANY_REQUESTS -> EmbeddedAuthError.InsufficientAuthorization.Reason.TOO_MANY_REQUESTS
+            ENROLLMENT_EXPIRED -> EmbeddedAuthError.InsufficientAuthorization.Reason.ENROLLMENT_EXPIRED
             AUTHORIZATION_PENDING ->
                 EmbeddedAuthError.InsufficientAuthorization.Reason.AUTHORIZATION_PENDING
             SLOW_DOWN -> EmbeddedAuthError.InsufficientAuthorization.Reason.SLOW_DOWN

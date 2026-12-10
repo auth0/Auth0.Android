@@ -58,7 +58,9 @@ private inline fun <reified T : NextAction> EmbeddedAuthException.nextAction(): 
 
 1. Call `enrollTotp()`. The next actions start with `ConfirmTotp`.
 2. `ConfirmTotp.totp` is a `TotpUri`. Show `totp.uri` as a QR code, or open it with
-   `Intent(Intent.ACTION_VIEW, Uri.parse(totp.uri))`. Or show `totp.secret` for manual entry. Use `totp.issuer` and
+   `Intent(Intent.ACTION_VIEW, Uri.parse(totp.uri))`. Catch `ActivityNotFoundException`: when no installed app
+   handles `otpauth://`, for example because the authenticator app is on another device, fall back to the QR
+   code. Or show `totp.secret` for manual entry. Use `totp.issuer` and
    `totp.accountName` to label the setup screen. The SDK reads `secret`, `issuer` and `accountName` from the URI, so you don't
    need to parse it yourself. Each can be `null` when the URI doesn't carry it.
 3. Call `confirmTotp(code)` with the code from the authenticator app. It returns `Credentials`.
@@ -72,7 +74,11 @@ val confirm = try {
 }
 
 // Show confirm.totp.uri as a QR code, or open it in an authenticator app.
-startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(confirm.totp.uri)))
+try {
+    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(confirm.totp.uri)))
+} catch (e: ActivityNotFoundException) {
+    // No authenticator app on this device: show the QR code or the secret instead.
+}
 // Or show confirm.totp.secret for manual entry.
 // Label the screen with confirm.totp.issuer and confirm.totp.accountName (each can be null).
 
@@ -247,6 +253,8 @@ embedded.verifyOtp("123456", OtpType.OOB)
    is the app's display name, and `EnrollPush.appleAppLink` and `EnrollPush.googleAppLink` hold its store links.
    Each of them can be `null`.
 3. Poll with `verifyOob()`, as for a push challenge. See [push-oob-polling.md](push-oob-polling.md).
+4. If a poll completes with `Reason.ENROLLMENT_EXPIRED`, the QR code expired, or the enrollment was replaced or no
+   longer exists. The next actions offer enrollment again, so call `enrollPush()` for a new QR code.
 
 ```kotlin
 val oob = try {
@@ -381,6 +389,7 @@ embedded.enrollRecoveryCode()
 | Too many wrong codes | `TooManyWrongOtpAttempts` | Ends |
 | Rejected phone number | `InsufficientAuthorization` with `Reason.INVALID_PHONE` | Stays open |
 | Message limit reached | `InsufficientAuthorization` with `Reason.TOO_MANY_REQUESTS` | Stays open |
+| Push enrollment QR code expired, or the enrollment was replaced | `InsufficientAuthorization` with `Reason.ENROLLMENT_EXPIRED`, enroll actions offered again | Stays open |
 | `unknown_error` from the server | `InsufficientAuthorization` with `Reason.NONE` | Stays open |
 | Too many authenticators | `AccessDenied`, with `EmbeddedAuthException.description == "too_many_authenticators"` | Ends |
 | No factor the user can enroll | `NoEligibleFactors` | Ends |

@@ -276,6 +276,9 @@ public class EmbeddedAuthClient private constructor(
      * [EmbeddedAuthError.AuthorizationRejected] or [EmbeddedAuthError.ChallengeExpired].
      *
      * It also completes a push enrollment started by [enrollPush]; while enrolling, [NextAction.VerifyOob.uri] is set.
+     * When the enrollment's QR code expires, or the enrollment is replaced or no longer exists, the request completes
+     * with [EmbeddedAuthError.InsufficientAuthorization.Reason.ENROLLMENT_EXPIRED] and the next actions offer
+     * enrollment again.
      */
     public fun verifyOob(): Request<Credentials, EmbeddedAuthException> =
         terminalStep(EmbeddedCapability.VERIFY_OOB)
@@ -366,7 +369,9 @@ public class EmbeddedAuthClient private constructor(
      *
      * This call never resolves successfully. It completes through [EmbeddedAuthException] whose
      * [EmbeddedAuthError.InsufficientAuthorization.nextActions] carry [NextAction.VerifyOob] with a [NextAction.VerifyOob.uri]
-     * to show as a QR code for the push app. Then poll with [verifyOob] as for a push challenge.
+     * to show as a QR code for the push app. Then poll with [verifyOob] as for a push challenge. A poll completes with
+     * [EmbeddedAuthError.InsufficientAuthorization.Reason.ENROLLMENT_EXPIRED] when the QR code expired, or the
+     * enrollment was replaced or no longer exists; call [enrollPush] again for a new QR code.
      *
      * When the user already has the maximum number of authenticators, the request completes with the terminal
      * [EmbeddedAuthError.AccessDenied] and [EmbeddedAuthException.description] `too_many_authenticators`.
