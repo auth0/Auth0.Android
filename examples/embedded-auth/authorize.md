@@ -164,6 +164,7 @@ when (e.error) {
     EmbeddedAuthError.AccessDenied            -> { /* denied for another reason — do not retry */ }
     EmbeddedAuthError.AuthorizationRejected   -> { /* user rejected or canceled (e.g. denied the push) */ }
     EmbeddedAuthError.NoEligibleFactors       -> { /* no eligible factors — send the user to enroll one, then restart */ }
+    EmbeddedAuthError.TooManyAuthenticators   -> { /* the user has the maximum number of authenticators — no new factor */ }
     EmbeddedAuthError.ConsentRequired         -> { /* additional consent required before continuing */ }
     EmbeddedAuthError.PasswordLeaked          -> { /* breached password — user must reset it, then restart */ }
     EmbeddedAuthError.NoNextSteps             -> { /* no further action available — restart the flow */ }

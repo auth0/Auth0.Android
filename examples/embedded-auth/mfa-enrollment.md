@@ -391,7 +391,7 @@ embedded.enrollRecoveryCode()
 | Message limit reached | `InsufficientAuthorization` with `Reason.TOO_MANY_REQUESTS` | Stays open |
 | Push enrollment QR code expired, or the enrollment was replaced | `InsufficientAuthorization` with `Reason.ENROLLMENT_EXPIRED`, enroll actions offered again | Stays open |
 | `unknown_error` from the server | `InsufficientAuthorization` with `Reason.NONE` | Stays open |
-| Too many authenticators | `AccessDenied`, with `EmbeddedAuthException.description == "too_many_authenticators"` | Ends |
+| Too many authenticators | `TooManyAuthenticators` | Ends |
 | No factor the user can enroll | `NoEligibleFactors` | Ends |
 | Delivery method the tenant didn't enable | `InvalidRequest` | Ends |
 | `OtpType.TOTP` during a phone enrollment | `InvalidRequest` | Ends |

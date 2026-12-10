@@ -1231,10 +1231,10 @@ public class EmbeddedAuthClientTest {
     }
 
     @Test
-    public fun `adapter maps access_denied + too_many_authenticators to AccessDenied`() {
+    public fun `adapter maps access_denied + too_many_authenticators to TooManyAuthenticators`() {
         val json = """{"error":"access_denied","error_description":"too_many_authenticators"}"""
         val ex = embeddedAuthErrorAdapter().fromJsonResponse(403, StringReader(json))
-        assertThat(ex.error, `is`(EmbeddedAuthError.AccessDenied))
+        assertThat(ex.error, `is`(EmbeddedAuthError.TooManyAuthenticators))
         assertThat(ex.description, `is`("too_many_authenticators"))
     }
 
@@ -2574,14 +2574,14 @@ public class EmbeddedAuthClientTest {
     }
 
     @Test
-    public fun `enrollTotp surfaces too_many_authenticators as AccessDenied and clears the session`(): Unit = runTest {
+    public fun `enrollTotp surfaces too_many_authenticators as TooManyAuthenticators and clears the session`(): Unit = runTest {
         reachEnrollment(EmbeddedAuthMockServer.NEXT_ENROLL_TOTP)
         mockAPI.willReturnAccessDeniedWith("too_many_authenticators")
 
         val error = assertEmbeddedErrorSuspending { client.enrollTotp().await() }
         mockAPI.takeRequest()
 
-        assertThat(error.error, `is`(EmbeddedAuthError.AccessDenied))
+        assertThat(error.error, `is`(EmbeddedAuthError.TooManyAuthenticators))
         assertThat(error.description, `is`("too_many_authenticators"))
         val next = assertEmbeddedErrorSuspending { client.enrollTotp().await() }
         assertThat(next.error, `is`(EmbeddedAuthError.NoActiveSession))

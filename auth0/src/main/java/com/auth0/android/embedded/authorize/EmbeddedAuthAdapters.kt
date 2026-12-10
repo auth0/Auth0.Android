@@ -46,6 +46,7 @@ private const val INVALID_REQUEST = "invalid_request"
 private const val TOO_MANY_REQUESTS_STATUS = 429
 private const val AUTHORIZATION_REJECTED = "authorization_rejected"
 private const val NO_ELIGIBLE_FACTORS = "no_eligible_factors"
+private const val TOO_MANY_AUTHENTICATORS = "too_many_authenticators"
 private const val CONSENT_REQUIRED = "consent_required"
 private const val PASSWORD_LEAKED = "password_leaked"
 private const val NO_NEXT_STEPS = "no_next_steps"
@@ -114,6 +115,8 @@ internal fun embeddedAuthErrorAdapter(): ErrorAdapter<EmbeddedAuthException> {
                     EmbeddedAuthError.AuthorizationRejected
                 code == ACCESS_DENIED && description == NO_ELIGIBLE_FACTORS ->
                     EmbeddedAuthError.NoEligibleFactors
+                code == ACCESS_DENIED && description == TOO_MANY_AUTHENTICATORS ->
+                    EmbeddedAuthError.TooManyAuthenticators
                 code == ACCESS_DENIED && description == CONSENT_REQUIRED ->
                     EmbeddedAuthError.ConsentRequired
                 code == ACCESS_DENIED && description == PASSWORD_LEAKED ->

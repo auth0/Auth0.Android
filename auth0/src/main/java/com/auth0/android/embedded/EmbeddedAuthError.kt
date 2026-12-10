@@ -113,6 +113,12 @@ public sealed interface EmbeddedAuthError {
     /** Terminal: no eligible factors are available for the user. Enroll factors and retry the flow. */
     public data object NoEligibleFactors : EmbeddedAuthError
 
+    /**
+     * Terminal: the user already has the maximum number of MFA authenticators, so a new factor can't be enrolled.
+     * Start a new flow with [EmbeddedAuthClient.authorize].
+     */
+    public data object TooManyAuthenticators : EmbeddedAuthError
+
     /** Terminal: additional consent is required before the flow can proceed. */
     public data object ConsentRequired : EmbeddedAuthError
 

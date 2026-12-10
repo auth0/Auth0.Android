@@ -320,7 +320,7 @@ public class EmbeddedAuthClient private constructor(
      * [TotpUri.accountName]), then call [confirmTotp] with a code from the app.
      *
      * When the user already has the maximum number of authenticators, the request completes with the terminal
-     * [EmbeddedAuthError.AccessDenied] and [EmbeddedAuthException.description] `too_many_authenticators`.
+     * [EmbeddedAuthError.TooManyAuthenticators].
      */
     public fun enrollTotp(): Request<Void?, EmbeddedAuthException> =
         continueStep(EmbeddedCapability.ENROLL_TOTP)
@@ -356,7 +356,7 @@ public class EmbeddedAuthClient private constructor(
      * sends [phone] as it is.
      *
      * When the user already has the maximum number of authenticators, the request completes with the terminal
-     * [EmbeddedAuthError.AccessDenied] and [EmbeddedAuthException.description] `too_many_authenticators`.
+     * [EmbeddedAuthError.TooManyAuthenticators].
      */
     public fun enrollPhone(phone: String, deliveryMethod: PhoneDeliveryMethod): Request<Void?, EmbeddedAuthException> =
         continueStep(EmbeddedCapability.ENROLL_PHONE) {
@@ -374,7 +374,7 @@ public class EmbeddedAuthClient private constructor(
      * enrollment was replaced or no longer exists; call [enrollPush] again for a new QR code.
      *
      * When the user already has the maximum number of authenticators, the request completes with the terminal
-     * [EmbeddedAuthError.AccessDenied] and [EmbeddedAuthException.description] `too_many_authenticators`.
+     * [EmbeddedAuthError.TooManyAuthenticators].
      */
     public fun enrollPush(): Request<Void?, EmbeddedAuthException> =
         continueStep(EmbeddedCapability.ENROLL_PUSH)

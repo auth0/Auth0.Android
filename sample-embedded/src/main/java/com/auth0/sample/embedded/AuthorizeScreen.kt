@@ -662,6 +662,7 @@ private fun explain(error: EmbeddedAuthError): String = when (error) {
     EmbeddedAuthError.SessionExpired -> "This flow can't continue — start over."
     EmbeddedAuthError.AuthorizationRejected -> "The push notification was denied."
     EmbeddedAuthError.NoEligibleFactors -> "No enrolled factor can satisfy this login."
+    EmbeddedAuthError.TooManyAuthenticators -> "You already have the maximum number of authenticators."
     EmbeddedAuthError.ConsentRequired -> "Consent is required, which this flow can't collect."
     EmbeddedAuthError.PasswordLeaked -> "This password appeared in a data breach — reset it and try again."
     EmbeddedAuthError.NoNextSteps -> "No further steps are available to continue — start over."
