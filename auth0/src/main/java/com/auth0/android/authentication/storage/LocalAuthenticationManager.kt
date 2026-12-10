@@ -1,15 +1,10 @@
 package com.auth0.android.authentication.storage
 
-import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import androidx.annotation.VisibleForTesting
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.biometric.BiometricPrompt.AuthenticationCallback
 import androidx.fragment.app.FragmentActivity
 import com.auth0.android.callback.Callback
-import java.util.concurrent.Executor
 
 
 internal class LocalAuthenticationManager(
@@ -18,75 +13,57 @@ internal class LocalAuthenticationManager(
     private val biometricManager: BiometricManager = BiometricManager.from(activity),
     @get:VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal val resultCallback: Callback<Boolean, CredentialsManagerException>,
-) : AuthenticationCallback() {
+) : BiometricResultCallback() {
 
-    private val uiThreadExecutor = UiThreadExecutor()
+    private val authenticator = BiometricAuthenticator(activity, biometricManager)
 
     fun authenticate() {
-        // On Android API 29 and below, specifying DEVICE_CREDENTIAL alone as the authentication level is not supported.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && authenticationOptions.authenticationLevel.value == AuthenticationLevel.DEVICE_CREDENTIAL.value) {
-            resultCallback.onFailure(CredentialsManagerException.BIOMETRIC_ERROR_DEVICE_CREDENTIAL_NOT_AVAILABLE)
-            return
-        }
-
-        // On Android API 28 and 29, specifying BIOMETRIC_STRONG as the authentication level along with enabling device credential fallback is not supported.
-        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.P..Build.VERSION_CODES.Q &&
-            authenticationOptions.authenticationLevel.value == AuthenticationLevel.STRONG.value &&
-            authenticationOptions.enableDeviceCredentialFallback
-        ) {
-            resultCallback.onFailure(CredentialsManagerException.BIOMETRIC_ERROR_STRONG_AND_DEVICE_CREDENTIAL_NOT_AVAILABLE)
-            return
-        }
-
         val authenticationLevels = if (authenticationOptions.enableDeviceCredentialFallback) {
             authenticationOptions.authenticationLevel.value or AuthenticationLevel.DEVICE_CREDENTIAL.value
         } else {
             authenticationOptions.authenticationLevel.value
         }
 
-        // canAuthenticate API doesn't work as expected on all the API levels, need to work on this.
-        val isAuthenticationPossible = biometricManager.canAuthenticate(authenticationLevels)
-        if (isAuthenticationPossible != BiometricManager.BIOMETRIC_SUCCESS) {
-            resultCallback.onFailure(
-                generateExceptionFromAuthenticationPossibilityError(
-                    isAuthenticationPossible
-                )
-            )
+        val availability = authenticator.checkAvailability(authenticationLevels)
+        if (availability is BiometricAvailability.Unavailable) {
+            resultCallback.onFailure(generateExceptionFromUnavailability(availability))
             return
         }
 
-        val bioMetricPromptInfoBuilder = BiometricPrompt.PromptInfo.Builder().apply {
-            authenticationOptions.run {
-                setTitle(title)
-                setSubtitle(subtitle)
-                setDescription(description)
-                if (!enableDeviceCredentialFallback && authenticationLevel != AuthenticationLevel.DEVICE_CREDENTIAL) {
-                    setNegativeButtonText(negativeButtonText)
-                }
-            }
-            setAllowedAuthenticators(authenticationLevels)
+        val biometricPromptInfo = authenticationOptions.run {
+            BiometricAuthenticator.promptInfo(
+                title,
+                subtitle,
+                description,
+                negativeButtonText,
+                authenticationLevels
+            )
         }
-
-        val biometricPromptInfo = bioMetricPromptInfoBuilder.build()
-        val biometricPrompt = BiometricPrompt(
-            activity,
-            uiThreadExecutor,
-            this
-        )
-        biometricPrompt.authenticate(biometricPromptInfo)
+        authenticator.authenticate(biometricPromptInfo, null, this)
     }
 
-    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-        super.onAuthenticationSucceeded(result)
-        resultCallback.onSuccess(true)
+    override fun onResult(result: BiometricResult) {
+        when (result) {
+            is BiometricResult.Success -> resultCallback.onSuccess(true)
+            is BiometricResult.Error ->
+                resultCallback.onFailure(generateExceptionFromAuthenticationError(result.errorCode))
+        }
     }
 
-    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-        super.onAuthenticationError(errorCode, errString)
-        resultCallback.onFailure(generateExceptionFromAuthenticationError(errorCode))
+    private fun generateExceptionFromUnavailability(
+        availability: BiometricAvailability.Unavailable
+    ): CredentialsManagerException = when (availability.reason) {
+        BiometricAvailability.Reason.DEVICE_CREDENTIAL_NEEDS_API_30 ->
+            CredentialsManagerException.BIOMETRIC_ERROR_DEVICE_CREDENTIAL_NOT_AVAILABLE
+
+        BiometricAvailability.Reason.STRONG_WITH_FALLBACK_UNSUPPORTED ->
+            CredentialsManagerException.BIOMETRIC_ERROR_STRONG_AND_DEVICE_CREDENTIAL_NOT_AVAILABLE
+
+        BiometricAvailability.Reason.NOT_AVAILABLE ->
+            generateExceptionFromAuthenticationPossibilityError(availability.biometricManagerCode)
     }
 
-    private fun generateExceptionFromAuthenticationPossibilityError(errorCode: Int): CredentialsManagerException {
+    private fun generateExceptionFromAuthenticationPossibilityError(errorCode: Int?): CredentialsManagerException {
         val exceptionCode = mapOf(
             BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE to CredentialsManagerException.BIOMETRIC_ERROR_HW_UNAVAILABLE,
             BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED to CredentialsManagerException.BIOMETRIC_ERROR_NONE_ENROLLED,
@@ -117,13 +94,5 @@ internal class LocalAuthenticationManager(
         )
         return exceptionCode[errorCode]
             ?: CredentialsManagerException.BIOMETRIC_AUTHENTICATION_FAILED
-    }
-
-    class UiThreadExecutor : Executor {
-        private val handler = Handler(Looper.getMainLooper())
-
-        override fun execute(command: Runnable) {
-            handler.post(command)
-        }
     }
 }

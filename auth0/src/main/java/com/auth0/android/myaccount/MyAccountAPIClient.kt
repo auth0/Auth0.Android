@@ -8,6 +8,17 @@ import com.auth0.android.NetworkErrorException
 import com.auth0.android.authentication.ParameterBuilder
 import com.auth0.android.dpop.DPoP
 import com.auth0.android.dpop.SenderConstraining
+import com.auth0.android.myaccount.consent.AppSignatureSource
+import com.auth0.android.myaccount.consent.ConsentApprovalRequest
+import com.auth0.android.myaccount.consent.ConsentKeyRegistry
+import com.auth0.android.myaccount.consent.ConsentKeyRequest
+import com.auth0.android.myaccount.consent.ConsentPromptOptions
+import com.auth0.android.myaccount.consent.ConsentPromptSigner
+import com.auth0.android.myaccount.consent.ConsentSigner
+import com.auth0.android.myaccount.consent.ConsentSigningException
+import com.auth0.android.myaccount.consent.ConsentSigningKey
+import com.auth0.android.myaccount.consent.KeySignatureSource
+import com.auth0.android.myaccount.consent.accessTokenSubject
 import com.auth0.android.myaccount.request.GetUserProfileOptions
 import com.auth0.android.myaccount.request.UpdateUserProfileRequest
 import com.auth0.android.request.ErrorAdapter
@@ -21,6 +32,12 @@ import com.auth0.android.request.internal.RequestFactory
 import com.auth0.android.request.internal.ResponseUtils.isNetworkError
 import com.auth0.android.result.AuthenticationMethod
 import com.auth0.android.result.AuthenticationMethods
+import com.auth0.android.result.Consent
+import com.auth0.android.result.ConsentDecision
+import com.auth0.android.result.ConsentDeserializer
+import com.auth0.android.result.ConsentSigningKeyInfo
+import com.auth0.android.result.ConsentSigningKeys
+import com.auth0.android.result.Consents
 import com.auth0.android.result.EnrollmentChallenge
 import com.auth0.android.result.Factor
 import com.auth0.android.result.Factors
@@ -31,7 +48,9 @@ import com.auth0.android.result.PasskeyRegistrationChallenge
 import com.auth0.android.result.PasswordAuthenticationMethod
 import com.auth0.android.result.PasswordEnrollmentChallenge
 import com.auth0.android.result.RecoveryCodeEnrollmentChallenge
+import com.auth0.android.result.RegisteredConsentSigningKey
 import com.auth0.android.result.TotpEnrollmentChallenge
+import androidx.fragment.app.FragmentActivity
 
 import com.google.gson.Gson
 import okhttp3.HttpUrl
@@ -39,6 +58,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.IOException
 import java.io.Reader
 import java.net.URLDecoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 
 /**
@@ -66,6 +89,14 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
 
     private val authorizationHeader: String
         get() = if (dPoP != null) "DPoP $accessToken" else "Bearer $accessToken"
+
+    // Keeps the raw authorization_details of each Consent for signing.
+    private val consentGson: Gson by lazy {
+        gson.newBuilder().registerTypeAdapter(Consent::class.java, ConsentDeserializer()).create()
+    }
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal var consentPromptSigner: ConsentPromptSigner = ConsentPromptSigner()
 
     /**
      * Creates a new MyAccountAPI client instance.
@@ -961,6 +992,484 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
             .addHeader(AUTHORIZATION_KEY, authorizationHeader)
     }
 
+    /**
+     * Retrieves the current user's consent requests.
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     *
+     * ## Scopes Required
+     * `read:me:consents`
+     *
+     * ## Usage
+     *
+     * ```kotlin
+     * apiClient.getConsents()
+     *      .start(object : Callback<List<Consent>, MyAccountException> {
+     *              override fun onSuccess(result: List<Consent>) { //... }
+     *              override fun onFailure(error: MyAccountException) { //... }
+     *       })
+     * ```
+     * @return a request that will yield the list of consents.
+     */
+    public fun getConsents(): Request<List<Consent>, MyAccountException> {
+        val url = getDomainUrlBuilder().addPathSegment(CONSENTS).build()
+        val listAdapter = object : JsonAdapter<List<Consent>> {
+            override fun fromJson(reader: Reader, metadata: Map<String, Any>): List<Consent> {
+                return consentGson.fromJson(reader, Consents::class.java).consents
+            }
+        }
+        return factory.get(url.toString(), listAdapter, dPoP)
+            .addHeader(AUTHORIZATION_KEY, authorizationHeader)
+    }
+
+    /**
+     * Retrieves a single consent request of the current user.
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     *
+     * ## Scopes Required
+     * `read:me:consents`
+     *
+     * ## Usage
+     *
+     * ```kotlin
+     * apiClient.getConsent(consentId)
+     *      .start(object : Callback<Consent, MyAccountException> {
+     *              override fun onSuccess(result: Consent) { //... }
+     *              override fun onFailure(error: MyAccountException) { //... }
+     *       })
+     * ```
+     * @param consentId the consent identifier, e.g. from a push notification.
+     * @return a request that will yield the consent.
+     */
+    public fun getConsent(consentId: String): Request<Consent, MyAccountException> {
+        val url = getDomainUrlBuilder()
+            .addPathSegment(CONSENTS)
+            .addPathSegment(consentId)
+            .build()
+        val adapter = object : JsonAdapter<Consent> {
+            override fun fromJson(reader: Reader, metadata: Map<String, Any>): Consent {
+                return consentGson.fromJson(reader, Consent::class.java)
+            }
+        }
+        return factory.get(url.toString(), adapter, dPoP)
+            .addHeader(AUTHORIZATION_KEY, authorizationHeader)
+    }
+
+    /**
+     * Approves a rich consent (one with `authorization_details`) with a signature from a
+     * [ConsentSigningKey], for non-repudiation.
+     *
+     * This is the normal path: the SDK's Keystore key signs, and the SDK shows the
+     * authentication prompt. Use the [ConsentSigner] overload if the app signs with its own key
+     * store, and the unsigned overload for consents without `authorization_details`.
+     * [activity] is only used for the prompt of the current call, and isn't kept.
+     *
+     * If the key is protected by [com.auth0.android.myaccount.consent.ConsentSigningProtection.BIOMETRIC]
+     * or [com.auth0.android.myaccount.consent.ConsentSigningProtection.DEVICE_CREDENTIAL], a
+     * system prompt is shown over [activity] and the Keystore only signs after the user
+     * authenticates. Such keys work with `start()` and `await()` only; `execute()` fails with
+     * [ConsentSigningException.PROMPT_REQUIRES_ASYNC].
+     *
+     * **Show the consent to the user before calling this.** The SDK can't check that the user saw
+     * what they are approving.
+     *
+     * Local failures (e.g. the user cancelled the prompt) are reported as a [MyAccountException]
+     * whose [MyAccountException.consentSigningError] is set; no request is sent in that case.
+     * Consents without `authorization_details` fail with [ConsentSigningException.NOT_A_RICH_CONSENT]:
+     * approve them with the unsigned [approveConsent] instead. There is no automatic retry.
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     *
+     * ## Scopes Required
+     * `create:me:consents`
+     *
+     * ## Usage
+     *
+     * ```kotlin
+     * apiClient.approveConsent(consent, key, activity)
+     *      .start(object : Callback<ConsentDecision, MyAccountException> {
+     *              override fun onSuccess(result: ConsentDecision) { //... }
+     *              override fun onFailure(error: MyAccountException) {
+     *                  if (error.consentSigningError == ConsentSigningException.USER_CANCELLED) { //... }
+     *              }
+     *       })
+     * ```
+     * @param consent the consent, as returned by [getConsent] or [getConsents].
+     * @param key a registered consent signing key.
+     * @param activity the activity that shows the authentication prompt.
+     * @param challengeResponse for consents started by a push notification, the challenge
+     * response the Guardian SDK built from [Consent.challenge].
+     * @param promptOptions the text shown in the authentication prompt.
+     * @return a request that will yield the decision.
+     */
+    @JvmOverloads
+    public fun approveConsent(
+        consent: Consent,
+        key: ConsentSigningKey,
+        activity: FragmentActivity,
+        challengeResponse: String? = null,
+        promptOptions: ConsentPromptOptions = ConsentPromptOptions()
+    ): Request<ConsentDecision, MyAccountException> {
+        val source =
+            KeySignatureSource(key, accessToken, activity, promptOptions, consentPromptSigner)
+        return ConsentApprovalRequest(decideRequest(consent.id, APPROVE, challengeResponse), consent, source)
+    }
+
+    /**
+     * Approves a rich consent (one with `authorization_details`) with a signature from an
+     * app-managed [ConsentSigner], for non-repudiation.
+     *
+     * Use this when the app signs with its own key store, e.g. an app-bound PIN that Android
+     * Keystore can't enforce. The SDK builds the payload; the app shows any UI and returns the
+     * signature. Otherwise use the [ConsentSigningKey] overload.
+     *
+     * `execute()` only works if the signer completes before `sign` returns.
+     *
+     * **Show the consent to the user before calling this.** The SDK can't check that the user saw
+     * what they are approving.
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     *
+     * ## Scopes Required
+     * `create:me:consents`
+     *
+     * ## Usage
+     *
+     * ```kotlin
+     * apiClient.approveConsent(consent, mySigner)
+     *      .start(object : Callback<ConsentDecision, MyAccountException> {
+     *              override fun onSuccess(result: ConsentDecision) { //... }
+     *              override fun onFailure(error: MyAccountException) { //... }
+     *       })
+     * ```
+     * @param consent the consent, as returned by [getConsent] or [getConsents].
+     * @param signer the signer whose public key is registered with Auth0.
+     * @param challengeResponse for consents started by a push notification, the challenge
+     * response the Guardian SDK built from [Consent.challenge].
+     * @return a request that will yield the decision.
+     */
+    @JvmOverloads
+    public fun approveConsent(
+        consent: Consent,
+        signer: ConsentSigner,
+        challengeResponse: String? = null
+    ): Request<ConsentDecision, MyAccountException> {
+        return ConsentApprovalRequest(
+            decideRequest(consent.id, APPROVE, challengeResponse),
+            consent,
+            AppSignatureSource(signer)
+        )
+    }
+
+    /**
+     * Approves a consent **without** a signature.
+     *
+     * Use this for consents without `authorization_details`, which must not be signed. For rich
+     * consents, use the [ConsentSigningKey] or [ConsentSigner] overload.
+     * Non-repudiation needs a rich consent and a signing key: if the API requires it, the server
+     * rejects unsigned approvals.
+     *
+     * **Show the consent to the user before calling this.**
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     *
+     * ## Scopes Required
+     * `create:me:consents`
+     *
+     * ## Usage
+     *
+     * ```kotlin
+     * apiClient.approveConsent(consent)
+     *      .start(object : Callback<ConsentDecision, MyAccountException> {
+     *              override fun onSuccess(result: ConsentDecision) { //... }
+     *              override fun onFailure(error: MyAccountException) { //... }
+     *       })
+     * ```
+     * @param consent the consent, as returned by [getConsent] or [getConsents].
+     * @param challengeResponse for consents started by a push notification, the challenge
+     * response the Guardian SDK built from [Consent.challenge].
+     * @return a request that will yield the decision.
+     */
+    @JvmOverloads
+    public fun approveConsent(
+        consent: Consent,
+        challengeResponse: String? = null
+    ): Request<ConsentDecision, MyAccountException> {
+        return decideRequest(consent.id, APPROVE, challengeResponse)
+    }
+
+    /**
+     * Denies a consent. No signature is needed.
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     *
+     * ## Scopes Required
+     * `create:me:consents`
+     *
+     * ## Usage
+     *
+     * ```kotlin
+     * apiClient.denyConsent(consent.id)
+     *      .start(object : Callback<ConsentDecision, MyAccountException> {
+     *              override fun onSuccess(result: ConsentDecision) { //... }
+     *              override fun onFailure(error: MyAccountException) { //... }
+     *       })
+     * ```
+     * @param consentId the consent identifier.
+     * @param challengeResponse for consents started by a push notification, the challenge
+     * response the Guardian SDK built from [Consent.challenge].
+     * @return a request that will yield the decision.
+     */
+    @JvmOverloads
+    public fun denyConsent(
+        consentId: String,
+        challengeResponse: String? = null
+    ): Request<ConsentDecision, MyAccountException> {
+        return decideRequest(consentId, DENY, challengeResponse)
+    }
+
+    /**
+     * Registers the public part of a [ConsentSigningKey] with Auth0. On success the SDK stores
+     * the returned `kid` and the user it belongs to with the key.
+     *
+     * Key setup is an explicit, one-time step: generate the key with
+     * [ConsentSigningKey.generate], register it here, then approve with it.
+     *
+     * ## Recovery
+     *
+     * - Network error, 400, 401/403 or 429: the local key stays unregistered (`kid == null`),
+     *   which is safe. Retry with the same key.
+     * - 422: the user already has the maximum number of keys (8). List them with
+     *   [getConsentSigningKeys], delete an unused one with [deleteConsentSigningKey], then retry.
+     * - Timeout: the server may have created the key anyway. Retry with the same key, then delete
+     *   any duplicate with the same `device_identifier` found with [getConsentSigningKeys].
+     * - [ConsentSigningException.KEY_ALREADY_REGISTERED]: nothing to do, the key is registered.
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     *
+     * ## Scopes Required
+     * `create:me:consent_signing_keys`
+     *
+     * ## Usage
+     *
+     * ```kotlin
+     * val key = ConsentSigningKey.generate("biometric", ConsentSigningProtection.BIOMETRIC)
+     * apiClient.registerConsentSigningKey(key, "Pixel 9")
+     *      .start(object : Callback<RegisteredConsentSigningKey, MyAccountException> {
+     *              override fun onSuccess(result: RegisteredConsentSigningKey) { //... }
+     *              override fun onFailure(error: MyAccountException) {
+     *                  // 422: the user already has the maximum number of keys
+     *              }
+     *       })
+     * ```
+     * @param key a key that isn't registered yet.
+     * @param deviceIdentifier a human-readable label for this device (1–128 characters).
+     * @param expiresAt when the key should expire. Defaults to the server maximum (2 years).
+     * @return a request that will yield the registered key.
+     */
+    @JvmOverloads
+    public fun registerConsentSigningKey(
+        key: ConsentSigningKey,
+        deviceIdentifier: String,
+        expiresAt: Date? = null
+    ): Request<RegisteredConsentSigningKey, MyAccountException> {
+        val url = getDomainUrlBuilder().addPathSegment(CONSENT_SIGNING_KEYS).build()
+        val request = factory.post(
+            url.toString(),
+            GsonAdapter(RegisteredConsentSigningKey::class.java, gson),
+            dPoP
+        )
+            .addParameter(DEVICE_IDENTIFIER_KEY, deviceIdentifier)
+            .addHeader(AUTHORIZATION_KEY, authorizationHeader)
+        expiresAt?.let { request.addParameter(EXPIRES_AT_KEY, formatIsoDate(it)) }
+        return ConsentKeyRequest(
+            request,
+            before = {
+                if (key.kid != null) {
+                    throw ConsentSigningException.KEY_ALREADY_REGISTERED
+                }
+                it.addParameter(JWK_KEY, key.publicJwk())
+            },
+            after = {
+                // The OAS requires kid, but Gson can still leave it null: fail instead of crashing.
+                val kid: String? = it.kid
+                if (kid.isNullOrEmpty()) {
+                    throw ConsentSigningException(
+                        ConsentSigningException.Code.SIGNING_FAILED,
+                        IllegalStateException("The register response has no kid")
+                    )
+                }
+                key.saveRegistration(kid, accessTokenSubject(accessToken))
+            }
+        )
+    }
+
+    /**
+     * Retrieves the consent signing keys registered for the current user.
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     *
+     * ## Scopes Required
+     * `read:me:consent_signing_keys`
+     *
+     * ## Usage
+     *
+     * ```kotlin
+     * apiClient.getConsentSigningKeys()
+     *      .start(object : Callback<List<ConsentSigningKeyInfo>, MyAccountException> {
+     *              override fun onSuccess(result: List<ConsentSigningKeyInfo>) { //... }
+     *              override fun onFailure(error: MyAccountException) { //... }
+     *       })
+     * ```
+     * @return a request that will yield the registered keys.
+     */
+    public fun getConsentSigningKeys(): Request<List<ConsentSigningKeyInfo>, MyAccountException> {
+        val url = getDomainUrlBuilder().addPathSegment(CONSENT_SIGNING_KEYS).build()
+        val listAdapter = object : JsonAdapter<List<ConsentSigningKeyInfo>> {
+            override fun fromJson(
+                reader: Reader,
+                metadata: Map<String, Any>
+            ): List<ConsentSigningKeyInfo> {
+                return gson.fromJson(reader, ConsentSigningKeys::class.java).keys
+            }
+        }
+        return factory.get(url.toString(), listAdapter, dPoP)
+            .addHeader(AUTHORIZATION_KEY, authorizationHeader)
+    }
+
+    /**
+     * Retrieves a consent signing key registered for the current user.
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     *
+     * ## Scopes Required
+     * `read:me:consent_signing_keys`
+     *
+     * ## Usage
+     *
+     * ```kotlin
+     * apiClient.getConsentSigningKey(kid)
+     *      .start(object : Callback<ConsentSigningKeyInfo, MyAccountException> {
+     *              override fun onSuccess(result: ConsentSigningKeyInfo) { //... }
+     *              override fun onFailure(error: MyAccountException) { //... }
+     *       })
+     * ```
+     * @param kid the key identifier.
+     * @return a request that will yield the key.
+     */
+    public fun getConsentSigningKey(kid: String): Request<ConsentSigningKeyInfo, MyAccountException> {
+        val url = getDomainUrlBuilder()
+            .addPathSegment(CONSENT_SIGNING_KEYS)
+            .addPathSegment(kid)
+            .build()
+        return factory.get(
+            url.toString(),
+            GsonAdapter(ConsentSigningKeyInfo::class.java, gson),
+            dPoP
+        )
+            .addHeader(AUTHORIZATION_KEY, authorizationHeader)
+    }
+
+    /**
+     * Deletes a consent signing key from Auth0. The server succeeds even if the key doesn't exist.
+     *
+     * Once the server confirms, if this device holds the key, the SDK also deletes its Keystore
+     * entry and metadata. Keys of other devices are only removed from Auth0. If the request
+     * fails, nothing local changes.
+     *
+     * Requires `Auth0.initialize(context, ...)`: otherwise the request fails with
+     * [ConsentSigningException.SDK_NOT_INITIALIZED] and nothing is sent.
+     *
+     * ## Availability
+     *
+     * This feature is currently in Early Access. It might change before General Availability,
+     * and it must be enabled for your tenant.
+     *
+     * ## Scopes Required
+     * `delete:me:consent_signing_keys`
+     *
+     * ## Usage
+     *
+     * ```kotlin
+     * apiClient.deleteConsentSigningKey(kid)
+     *      .start(object : Callback<Void?, MyAccountException> {
+     *              override fun onSuccess(result: Void?) { //... }
+     *              override fun onFailure(error: MyAccountException) { //... }
+     *       })
+     * ```
+     * @param kid the key identifier.
+     * @return a request that deletes the key.
+     */
+    public fun deleteConsentSigningKey(kid: String): Request<Void?, MyAccountException> {
+        val url = getDomainUrlBuilder()
+            .addPathSegment(CONSENT_SIGNING_KEYS)
+            .addPathSegment(kid)
+            .build()
+        val voidAdapter = object : JsonAdapter<Void?> {
+            override fun fromJson(reader: Reader, metadata: Map<String, Any>): Void? = null
+        }
+        val request = factory.delete(url.toString(), voidAdapter, dPoP)
+            .addHeader(AUTHORIZATION_KEY, authorizationHeader)
+        return ConsentKeyRequest(
+            request,
+            before = { ConsentKeyRegistry.storedContext() },
+            after = { ConsentSigningKey.deleteLocalKey(kid) }
+        )
+    }
+
+    private fun decideRequest(
+        consentId: String,
+        decision: String,
+        challengeResponse: String?
+    ): Request<ConsentDecision, MyAccountException> {
+        val url = getDomainUrlBuilder()
+            .addPathSegment(CONSENTS)
+            .addPathSegment(consentId)
+            .addPathSegment(DECIDE)
+            .build()
+        val params = ParameterBuilder.newBuilder().apply {
+            set(DECISION_KEY, decision)
+            challengeResponse?.let { set(CHALLENGE_RESPONSE_KEY, it) }
+        }.asDictionary()
+        return factory.post(url.toString(), GsonAdapter(ConsentDecision::class.java, gson), dPoP)
+            .addParameters(params)
+            .addHeader(AUTHORIZATION_KEY, authorizationHeader)
+    }
+
+    private fun formatIsoDate(date: Date): String {
+        return SimpleDateFormat(ISO_8601_UTC_FORMAT, Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(date)
+    }
+
     // WebAuthn methods are private.
     /**
      * Starts the enrollment of a WebAuthn Platform (e.g., biometrics) authenticator.
@@ -1057,6 +1566,17 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
         private const val NAME_KEY = "name"
         private const val NICKNAME_KEY = "nickname"
         private const val PICTURE_KEY = "picture"
+        private const val CONSENTS = "consents"
+        private const val DECIDE = "decide"
+        private const val CONSENT_SIGNING_KEYS = "consent-signing-keys"
+        private const val DECISION_KEY = "decision"
+        private const val APPROVE = "approve"
+        private const val DENY = "deny"
+        private const val CHALLENGE_RESPONSE_KEY = "challenge_response"
+        private const val JWK_KEY = "jwk"
+        private const val DEVICE_IDENTIFIER_KEY = "device_identifier"
+        private const val EXPIRES_AT_KEY = "expires_at"
+        private const val ISO_8601_UTC_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
 
         private fun createErrorAdapter(): ErrorAdapter<MyAccountException> {
             val mapAdapter = forMap(GsonProvider.gson)
