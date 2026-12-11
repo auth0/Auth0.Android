@@ -36,7 +36,7 @@ private val QR_PADDING = 12.dp
  * theme too. The content may hold a secret: it is only rendered on screen and is never logged or stored.
  *
  * The QR code is encoded off the main thread; its space stays empty until it is ready, and stays empty when
- * [content] can't be encoded.
+ * [content] is empty or can't be encoded.
  */
 @Composable
 internal fun QrCode(content: String, contentDescription: String, modifier: Modifier = Modifier) {
@@ -60,8 +60,9 @@ internal fun QrCode(content: String, contentDescription: String, modifier: Modif
     }
 }
 
-/** Encodes [content] as a QR code bitmap, or returns `null` when it is too long for a QR code. */
+/** Encodes [content] as a QR code bitmap, or returns `null` when it is empty or too long for a QR code. */
 private fun encodeQr(content: String): ImageBitmap? {
+    if (content.isEmpty()) return null
     val hints = mapOf(
         EncodeHintType.CHARACTER_SET to "UTF-8",
         EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,

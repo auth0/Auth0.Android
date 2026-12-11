@@ -686,5 +686,6 @@ private fun EmbeddedAuthError.InsufficientAuthorization.Reason.messageRes(): Int
     EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED -> R.string.error_passkey_registration_failed
     EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PHONE -> R.string.error_invalid_phone
     EmbeddedAuthError.InsufficientAuthorization.Reason.TOO_MANY_REQUESTS -> R.string.error_too_many_requests
+    EmbeddedAuthError.InsufficientAuthorization.Reason.ENROLLMENT_EXPIRED -> R.string.error_enrollment_expired
     else -> null
 }

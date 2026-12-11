@@ -16,4 +16,5 @@
     <string name="action_enroll_recovery_code">Generate a recovery code</string>
     <string name="error_invalid_phone">That phone number isn\'t valid. Check it and try again.</string>
     <string name="error_too_many_requests">Too many requests. Wait a moment and try again.</string>
+    <string name="error_enrollment_expired">The QR code expired. Start push enrollment again.</string>
 </resources>
