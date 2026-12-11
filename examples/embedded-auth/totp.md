@@ -5,6 +5,8 @@ When the flow reaches a TOTP challenge, the server advertises a `NextAction.Veri
 `channel = TOTP`; the user reads the 6-digit code from their authenticator app and you verify
 it. `verifyOtp` is terminal: it returns `Credentials` on success.
 
+To enroll TOTP, see [mfa-enrollment.md](mfa-enrollment.md).
+
 ```kotlin
 val embedded = EmbeddedAuthClient(Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN"))
 

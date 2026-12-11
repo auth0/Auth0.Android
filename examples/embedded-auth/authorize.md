@@ -73,13 +73,18 @@ if (error is EmbeddedAuthError.InsufficientAuthorization) {
             is NextAction.VerifyOob           -> { /* poll the pending push, call verifyOob() */ }
             is NextAction.VerifyRecoveryCode  -> { /* show recovery-code field, call verifyRecoveryCode() */ }
             is NextAction.ConfirmRecoveryCode -> { /* show action.newCode, call confirmRecoveryCode() */ }
+            is NextAction.EnrollTotp          -> { /* start TOTP enrollment, call enrollTotp() */ }
+            is NextAction.ConfirmTotp         -> { /* show action.totp.uri as a QR code, call confirmTotp(code) */ }
+            is NextAction.EnrollPhone         -> { /* pick from action.deliveryMethods, call enrollPhone(phone, method) */ }
+            is NextAction.EnrollPush          -> { /* show the store links, call enrollPush() */ }
+            is NextAction.EnrollRecoveryCode  -> { /* call enrollRecoveryCode() */ }
             is NextAction.Unknown             -> { /* unsupported — skip or show disabled */ }
         }
     }
 }
 ```
 
-See the dedicated examples for each factor: [Username & Password](password-authorize.md), [Passkey](passkey.md), [Phone OTP (SMS/Voice)](phone-authorize.md), [Push (OOB)](push-oob-polling.md), [TOTP](totp.md), and [Recovery Code](recovery-code.md).
+See the dedicated examples for each factor: [Username & Password](password-authorize.md), [Passkey](passkey.md), [Phone OTP (SMS/Voice)](phone-authorize.md), [Push (OOB)](push-oob-polling.md), [TOTP](totp.md), [Recovery Code](recovery-code.md), and [MFA enrollment](mfa-enrollment.md).
 
 #### Identify the user
 
@@ -159,6 +164,7 @@ when (e.error) {
     EmbeddedAuthError.AccessDenied            -> { /* denied for another reason — do not retry; an Action's message is in e.customErrorMessage */ }
     EmbeddedAuthError.AuthorizationRejected   -> { /* user rejected or canceled (e.g. denied the push) */ }
     EmbeddedAuthError.NoEligibleFactors       -> { /* no eligible factors — send the user to enroll one, then restart */ }
+    EmbeddedAuthError.TooManyAuthenticators   -> { /* the user has the maximum number of authenticators — no new factor */ }
     EmbeddedAuthError.ConsentRequired         -> { /* additional consent required before continuing */ }
     EmbeddedAuthError.PasswordLeaked          -> { /* breached password — user must reset it, then restart */ }
     EmbeddedAuthError.NoNextSteps             -> { /* no further action available — restart the flow */ }

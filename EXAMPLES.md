@@ -38,6 +38,7 @@ Each topic lives in its own file under [`examples/`](examples).
 - [Push Notification Polling (OOB)](examples/embedded-auth/push-oob-polling.md)
 - [Recovery Code](examples/embedded-auth/recovery-code.md)
 - [TOTP (Authenticator App)](examples/embedded-auth/totp.md)
+- [MFA enrollment (TOTP, phone, push, recovery code)](examples/embedded-auth/mfa-enrollment.md)
 - [Signup with Email or Phone OTP, or a password](examples/embedded-auth/signup.md)
 - [Signup with a passkey](examples/embedded-auth/signup-passkey.md)
 - [Auth0 Actions: custom errors and signup custom fields](examples/embedded-auth/actions.md)

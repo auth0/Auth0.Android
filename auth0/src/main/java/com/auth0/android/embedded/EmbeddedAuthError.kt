@@ -51,6 +51,18 @@ public sealed interface EmbeddedAuthError {
              */
             PASSKEY_REGISTRATION_FAILED,
 
+            /** The phone number was rejected while enrolling phone. Enroll again with another number. */
+            INVALID_PHONE,
+
+            /** The phone message limit was reached while enrolling phone. Wait before enrolling again. */
+            TOO_MANY_REQUESTS,
+
+            /**
+             * The push enrollment's QR code expired, or the enrollment was replaced or no longer exists. The new next
+             * actions offer enrollment again. Start over with [EmbeddedAuthClient.enrollPush].
+             */
+            ENROLLMENT_EXPIRED,
+
             /**
              * A pre-user-registration Action rejected the signup data. Read
              * [EmbeddedAuthException.customErrorMessage], fix the input and call confirmSignup again.
@@ -118,6 +130,12 @@ public sealed interface EmbeddedAuthError {
 
     /** Terminal: no eligible factors are available for the user. Enroll factors and retry the flow. */
     public data object NoEligibleFactors : EmbeddedAuthError
+
+    /**
+     * Terminal: the user already has the maximum number of MFA authenticators, so a new factor can't be enrolled.
+     * Start a new flow with [EmbeddedAuthClient.authorize].
+     */
+    public data object TooManyAuthenticators : EmbeddedAuthError
 
     /** Terminal: additional consent is required before the flow can proceed. */
     public data object ConsentRequired : EmbeddedAuthError

@@ -8,6 +8,8 @@ factor or an MFA step-up — the server decides which by advertising the matchin
 Each non-terminal step completes by throwing an `EmbeddedAuthException` whose `error` is
 `EmbeddedAuthError.InsufficientAuthorization`; the terminal `verifyOtp` returns `Credentials`.
 
+To enroll a phone, see [mfa-enrollment.md](mfa-enrollment.md); confirm with `OtpType.OOB`.
+
 ```kotlin
 val embedded = EmbeddedAuthClient(Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN"))
 

@@ -87,12 +87,20 @@ public sealed interface NextAction {
         override val capability: EmbeddedCapability = EmbeddedCapability.CHALLENGE_PUSH
     }
 
-    /** Continue by verifying an out-of-band (push) notification. Act on it with [EmbeddedAuthClient.verifyOob]. */
+    /**
+     * Continue by verifying an out-of-band (push) notification. Act on it with [EmbeddedAuthClient.verifyOob].
+     *
+     * [uri] is set only while enrolling push: show it as a QR code for the push app to scan. It is
+     * `null` during a push challenge.
+     */
     @ConsistentCopyVisibility
     public data class VerifyOob internal constructor(
         public val pollInMs: Int,
+        public val uri: String?
     ) : NextAction {
         override val capability: EmbeddedCapability = EmbeddedCapability.VERIFY_OOB
+
+        override fun toString(): String = "VerifyOob(pollInMs=$pollInMs, uri=${if (uri == null) "null" else "'xxxxx'"})"
     }
 
     /** Continue by verifying a recovery code. Act on it with [EmbeddedAuthClient.verifyRecoveryCode]. */
@@ -100,7 +108,7 @@ public sealed interface NextAction {
         override val capability: EmbeddedCapability = EmbeddedCapability.VERIFY_RECOVERY_CODE
     }
 
-    /** Continue by confirming a recovery code after verification. Act on it with [EmbeddedAuthClient.confirmRecoveryCode]. */
+    /** Continue by confirming a recovery code after verification or enrollment. Act on it with [EmbeddedAuthClient.confirmRecoveryCode]. */
     @ConsistentCopyVisibility
     public data class ConfirmRecoveryCode internal constructor(
         public val newCode: String,
@@ -108,6 +116,68 @@ public sealed interface NextAction {
         override val capability: EmbeddedCapability = EmbeddedCapability.CONFIRM_RECOVERY_CODE
 
         override fun toString(): String = "ConfirmRecoveryCode(newCode='xxxxx')"
+    }
+
+    /**
+     * Continue by enrolling an authenticator app (TOTP) as a new MFA factor. Act on it with
+     * [EmbeddedAuthClient.enrollTotp].
+     */
+    public data object EnrollTotp : NextAction {
+        override val capability: EmbeddedCapability = EmbeddedCapability.ENROLL_TOTP
+    }
+
+    /**
+     * Continue by confirming a TOTP enrollment with a code from the authenticator app. Act on it with
+     * [EmbeddedAuthClient.confirmTotp].
+     *
+     * Show [TotpUri.uri] of [totp] as a QR code, or [TotpUri.secret] for manual entry, and label the screen with
+     * [TotpUri.issuer] and [TotpUri.accountName].
+     *
+     * @property totp The enrollment URI and the values the SDK reads from it.
+     */
+    @ConsistentCopyVisibility
+    public data class ConfirmTotp internal constructor(
+        public val totp: TotpUri
+    ) : NextAction {
+        override val capability: EmbeddedCapability = EmbeddedCapability.CONFIRM_TOTP
+
+        override fun toString(): String = "ConfirmTotp(totp=$totp)"
+    }
+
+    /**
+     * Continue by enrolling a phone number as a new MFA factor. Act on it with
+     * [EmbeddedAuthClient.enrollPhone], using one of [deliveryMethods].
+     */
+    @ConsistentCopyVisibility
+    public data class EnrollPhone internal constructor(
+        public val deliveryMethods: List<PhoneDeliveryMethod>
+    ) : NextAction {
+        override val capability: EmbeddedCapability = EmbeddedCapability.ENROLL_PHONE
+    }
+
+    /**
+     * Continue by enrolling a push notification app as a new MFA factor. Act on it with
+     * [EmbeddedAuthClient.enrollPush].
+     *
+     * [appleAppLink] and [googleAppLink] are store links to the push app, so the user can install it
+     * on any device. [appName] is the display name of that app: Auth0 Guardian, or the custom app the
+     * tenant configured. Each of them can be `null`.
+     */
+    @ConsistentCopyVisibility
+    public data class EnrollPush internal constructor(
+        public val appleAppLink: String?,
+        public val googleAppLink: String?,
+        public val appName: String?
+    ) : NextAction {
+        override val capability: EmbeddedCapability = EmbeddedCapability.ENROLL_PUSH
+    }
+
+    /**
+     * Continue by creating a recovery code after the first MFA enrollment. Act on it with
+     * [EmbeddedAuthClient.enrollRecoveryCode]. When it is offered, it is the only next action.
+     */
+    public data object EnrollRecoveryCode : NextAction {
+        override val capability: EmbeddedCapability = EmbeddedCapability.ENROLL_RECOVERY_CODE
     }
 
     /**

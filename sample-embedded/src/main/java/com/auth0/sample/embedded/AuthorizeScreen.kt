@@ -244,9 +244,11 @@ private fun ActionsSection(
 
             is NextAction.VerifyOob -> ActionCard(
                 titleRes = R.string.label_push_sent,
-                detail = null,
+                detail = action.uri?.let { stringResource(R.string.label_push_enrollment_uri, it) },
                 buttonRes = R.string.action_check_push,
                 onClick = { viewModel.verifyPush(action.pollInMs) },
+                qrContent = action.uri,
+                qrDescription = stringResource(R.string.content_description_push_qr),
             )
 
             NextAction.VerifyRecoveryCode -> VerifyRecoveryCodeCard(
@@ -272,6 +274,32 @@ private fun ActionsSection(
                 passkey = action.passkey,
                 onConfirm = { viewModel.confirmSignup(it) },
                 onPasskey = { viewModel.confirmSignupWithPasskey(it) },
+            )
+
+            NextAction.EnrollTotp -> EnrollTotpCard(onEnroll = { viewModel.enrollTotp() })
+
+            is NextAction.ConfirmTotp -> ConfirmTotpCard(
+                uri = action.totp.uri,
+                secret = action.totp.secret,
+                issuer = action.totp.issuer,
+                accountName = action.totp.accountName,
+                onConfirm = { viewModel.confirmTotp(it) },
+            )
+
+            is NextAction.EnrollPhone -> EnrollPhoneCard(
+                deliveryMethods = action.deliveryMethods,
+                onEnroll = { phone, method -> viewModel.enrollPhone(phone, method) },
+            )
+
+            is NextAction.EnrollPush -> EnrollPushCard(
+                appName = action.appName,
+                appleAppLink = action.appleAppLink,
+                googleAppLink = action.googleAppLink,
+                onEnroll = { viewModel.enrollPush() },
+            )
+
+            NextAction.EnrollRecoveryCode -> EnrollRecoveryCodeCard(
+                onEnroll = { viewModel.enrollRecoveryCode() },
             )
 
             is NextAction.Unknown -> InfoCard(
@@ -374,10 +402,21 @@ private fun ChallengePhoneCard(
 
 /** A titled card with optional detail text and a single action button. */
 @Composable
-private fun ActionCard(titleRes: Int, detail: String?, buttonRes: Int, onClick: () -> Unit) {
+internal fun ActionCard(
+    titleRes: Int,
+    detail: String?,
+    buttonRes: Int,
+    onClick: () -> Unit,
+    qrContent: String? = null,
+    qrDescription: String? = null,
+) {
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(stringResource(titleRes), style = MaterialTheme.typography.titleSmall)
+            if (qrContent != null && qrDescription != null) {
+                Spacer(Modifier.height(8.dp))
+                QrCode(qrContent, qrDescription)
+            }
             if (detail != null) {
                 Spacer(Modifier.height(4.dp))
                 Text(detail, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
@@ -637,6 +676,7 @@ private fun explain(error: EmbeddedAuthError): String = when (error) {
     EmbeddedAuthError.SessionExpired -> "This flow can't continue — start over."
     EmbeddedAuthError.AuthorizationRejected -> "The push notification was denied."
     EmbeddedAuthError.NoEligibleFactors -> "No enrolled factor can satisfy this login."
+    EmbeddedAuthError.TooManyAuthenticators -> "You already have the maximum number of authenticators."
     EmbeddedAuthError.ConsentRequired -> "Consent is required, which this flow can't collect."
     EmbeddedAuthError.PasswordLeaked -> "This password appeared in a data breach — reset it and try again."
     EmbeddedAuthError.NoNextSteps -> "No further steps are available to continue — start over."
@@ -658,6 +698,9 @@ private fun EmbeddedAuthError.InsufficientAuthorization.Reason.messageRes(): Int
     EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_IDENTIFIER_OR_CODE -> R.string.error_invalid_identifier_or_code
     EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PASSKEY -> R.string.error_invalid_passkey
     EmbeddedAuthError.InsufficientAuthorization.Reason.PASSKEY_REGISTRATION_FAILED -> R.string.error_passkey_registration_failed
+    EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PHONE -> R.string.error_invalid_phone
+    EmbeddedAuthError.InsufficientAuthorization.Reason.TOO_MANY_REQUESTS -> R.string.error_too_many_requests
+    EmbeddedAuthError.InsufficientAuthorization.Reason.ENROLLMENT_EXPIRED -> R.string.error_enrollment_expired
     EmbeddedAuthError.InsufficientAuthorization.Reason.VALIDATION_ERROR -> R.string.error_validation_error
     EmbeddedAuthError.InsufficientAuthorization.Reason.CUSTOM_FIELDS_MAX_SIZE_EXCEEDED -> R.string.error_custom_fields_max_size_exceeded
     EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_LEAKED -> R.string.error_password_leaked
