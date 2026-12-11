@@ -336,9 +336,11 @@ public class EmbeddedAuthClient private constructor(
      * The server decides whether the passed password is right or not. A missing
      * required password completes with [EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_REQUIRED],
      * a password the connection doesn't collect with
-     * [EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_NOT_ACCEPTED], and a password the
-     * connection's policy rejects with [EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PASSWORD].
-     * Each keeps the flow open, so call again with the right input.
+     * [EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_NOT_ACCEPTED], a password the
+     * connection's policy rejects with [EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PASSWORD], and a
+     * password found in a data breach with [EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_LEAKED].
+     * Each keeps the flow open, so call again with the right input. This differs from the terminal
+     * [EmbeddedAuthError.PasswordLeaked], which blocks a login.
      * If the account can't be created, the request completes with the terminal
      * [EmbeddedAuthError.InvalidRequest]; start a new flow with [authorize].
      *
