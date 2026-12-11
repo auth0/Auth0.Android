@@ -106,6 +106,48 @@ $actionsJson
         return this
     }
 
+    /** A terminal `403 access_denied` with [description] and an Action's custom error. */
+    fun willReturnAccessDeniedWithCustomError(description: String, code: String?, message: String?): EmbeddedAuthMockServer {
+        val fields = listOfNotNull(
+            code?.let { """"custom_error_code": "$it"""" },
+            message?.let { """"custom_error_message": "$it"""" }
+        ).joinToString("") { ", $it" }
+        server.enqueue(responseWithJSON("""{ "error": "access_denied", "error_description": "$description"$fields }""", 403))
+        return this
+    }
+
+    /** A terminal `403 access_denied` carrying the raw [customFields] JSON members, to exercise malformed values. */
+    fun willReturnAccessDeniedWithRawFields(customFields: String): EmbeddedAuthMockServer {
+        server.enqueue(responseWithJSON("""{ "error": "access_denied", "error_description": "denied", $customFields }""", 403))
+        return this
+    }
+
+    /** A recoverable `403` at signup confirm with [description], a rotated session, [confirm] and an Action's custom error. */
+    fun willReturnSignupRecoverableWithCustomError(
+        description: String,
+        code: String?,
+        message: String?,
+        confirm: String = NEXT_CONFIRM_SIGNUP_PASSWORD
+    ): EmbeddedAuthMockServer {
+        val fields = listOfNotNull(
+            code?.let { """"custom_error_code": "$it"""" },
+            message?.let { """"custom_error_message": "$it"""" }
+        ).joinToString("") { ", $it" }
+        server.enqueue(
+            responseWithJSON(
+                """{ "error": "insufficient_authorization", "error_description": "$description", "auth_session": "$ROTATED_AUTH_SESSION", "next": [ $confirm ]$fields }""",
+                403
+            )
+        )
+        return this
+    }
+
+    /** The terminal `400` for custom fields that are not an object of safe strings. */
+    fun willReturnInvalidCustomFields(): EmbeddedAuthMockServer {
+        server.enqueue(responseWithJSON("""{ "error": "invalid_request", "error_description": "invalid_custom_fields" }""", 400))
+        return this
+    }
+
     /** The recoverable `403` after a rejected signup passkey: rotated session and the confirm action again. */
     fun willReturnPasskeyRegistrationFailed(confirm: String = NEXT_CONFIRM_SIGNUP_PASSKEY): EmbeddedAuthMockServer =
         willReturnSignupPasswordError("passkey_registration_failed", confirm)

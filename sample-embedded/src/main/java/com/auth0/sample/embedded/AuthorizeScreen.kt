@@ -132,7 +132,7 @@ public fun AuthorizeScreen(
                         ActionsSection(current.otherActions, viewModel)
                     }
                 }
-                is AuthorizeUiState.ActionsAvailable -> ActionsSection(current.actions, viewModel, current.reason)
+                is AuthorizeUiState.ActionsAvailable -> ActionsSection(current.actions, viewModel, current.reason, current.customMessage, current.customCode)
                 is AuthorizeUiState.Authenticated -> InfoCard(formatCredentials(current.credentials))
                 is AuthorizeUiState.Failed -> InfoCard(formatError(current.error))
                 is AuthorizeUiState.Message -> InfoCard(current.text)
@@ -156,13 +156,25 @@ private fun ActionsSection(
     actions: List<NextAction>,
     viewModel: EmbeddedViewModel,
     reason: EmbeddedAuthError.InsufficientAuthorization.Reason = EmbeddedAuthError.InsufficientAuthorization.Reason.NONE,
+    customMessage: String? = null,
+    customCode: String? = null,
 ) {
-    reason.messageRes()?.let {
+    val message = customMessage ?: reason.messageRes()?.let { stringResource(it) }
+    message?.let {
         Text(
-            text = stringResource(it),
+            text = it,
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,
         )
+    }
+    customCode?.let {
+        Text(
+            text = stringResource(R.string.label_custom_error_code, it),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    if (message != null || customCode != null) {
         Spacer(Modifier.height(12.dp))
     }
     Text(
@@ -632,6 +644,8 @@ private fun formatError(error: EmbeddedAuthException): String = buildString {
     appendLine()
     appendLine("code:        ${error.code}")
     appendLine("description: ${error.description}")
+    error.customErrorCode?.let { appendLine("custom code:    $it") }
+    error.customErrorMessage?.let { appendLine("custom message: $it") }
     appendLine("HTTP status: ${error.statusCode}")
     // Surface the underlying cause chain — client-side parse errors hide here, not in code/description.
     var cause = error.cause
@@ -687,5 +701,8 @@ private fun EmbeddedAuthError.InsufficientAuthorization.Reason.messageRes(): Int
     EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PHONE -> R.string.error_invalid_phone
     EmbeddedAuthError.InsufficientAuthorization.Reason.TOO_MANY_REQUESTS -> R.string.error_too_many_requests
     EmbeddedAuthError.InsufficientAuthorization.Reason.ENROLLMENT_EXPIRED -> R.string.error_enrollment_expired
+    EmbeddedAuthError.InsufficientAuthorization.Reason.VALIDATION_ERROR -> R.string.error_validation_error
+    EmbeddedAuthError.InsufficientAuthorization.Reason.CUSTOM_FIELDS_MAX_SIZE_EXCEEDED -> R.string.error_custom_fields_max_size_exceeded
+    EmbeddedAuthError.InsufficientAuthorization.Reason.PASSWORD_LEAKED -> R.string.error_password_leaked
     else -> null
 }

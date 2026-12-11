@@ -41,6 +41,7 @@ Each topic lives in its own file under [`examples/`](examples).
 - [MFA enrollment (TOTP, phone, push, recovery code)](examples/embedded-auth/mfa-enrollment.md)
 - [Signup with Email or Phone OTP, or a password](examples/embedded-auth/signup.md)
 - [Signup with a passkey](examples/embedded-auth/signup-passkey.md)
+- [Auth0 Actions: custom errors and signup custom fields](examples/embedded-auth/actions.md)
 
 ## Other APIs and features
 

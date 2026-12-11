@@ -219,7 +219,7 @@ class EmbeddedViewModel(application: Application) : AndroidViewModel(application
     private fun EmbeddedAuthException.toAuthorizeState(): AuthorizeUiState =
         when (val e = error) {
             is EmbeddedAuthError.InsufficientAuthorization ->
-                if (e.nextActions.isNotEmpty()) AuthorizeUiState.ActionsAvailable(e.nextActions, e.reason)
+                if (e.nextActions.isNotEmpty()) AuthorizeUiState.ActionsAvailable(e.nextActions, e.reason, customErrorMessage, customErrorCode)
                 else AuthorizeUiState.Failed(this)
 
             else -> AuthorizeUiState.Failed(this)

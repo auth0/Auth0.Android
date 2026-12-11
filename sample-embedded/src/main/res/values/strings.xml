@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">Auth0 Embedded Discovery</string>
 
-    <string name="com_auth0_domain">embedde-test.test-aws-weak-martin-261209.auth0c.com</string>
-    <string name="com_auth0_client_id">SRd7tSmMNQTwgS5zeggoNxzZH5TwHvwC</string>
+    <string name="com_auth0_domain">DOMAIN</string>
+    <string name="com_auth0_client_id">CLIENT_ID</string>
     <string name="com_auth0_scheme">demo</string>
 
     <string name="title_screen">Embedded</string>

@@ -99,6 +99,9 @@ embedded.confirmSignup().await()           // neither, when no password is requi
   or later) before retrying, and create a new passkey for the retry.
 - **In Java, the passkey version is called `confirmSignupWithPasskey`**, so `confirmSignup(null)` and `confirmSignup()`
   keep working as before.
+- **Custom fields** go in the optional `customFields` map of `confirmSignup(PasskeyRegistration, customFields)`, and an
+  Action can reject the signup with a message. See [Auth0 Actions](actions.md). `VALIDATION_ERROR`,
+  `CUSTOM_FIELDS_MAX_SIZE_EXCEEDED` and `PASSWORD_LEAKED` also keep the flow open.
 
 <details>
   <summary>Using callbacks</summary>

@@ -22,11 +22,14 @@ sealed interface AuthorizeUiState {
 
     /**
      * The server returned a continuation: these are the steps the user can take next. [reason] says why
-     * the previous step did not complete, e.g. a wrong password or code.
+     * the previous step did not complete, e.g. a wrong password or code. [customMessage] and [customCode] are the
+     * message and the code an Auth0 Action set, when there are any.
      */
     data class ActionsAvailable(
         val actions: List<NextAction>,
         val reason: EmbeddedAuthError.InsufficientAuthorization.Reason = EmbeddedAuthError.InsufficientAuthorization.Reason.NONE,
+        val customMessage: String? = null,
+        val customCode: String? = null,
     ) : AuthorizeUiState
 
     /** Terminal success: [verifyOtp][EmbeddedAuthClient.verifyOtp] yielded credentials. */
