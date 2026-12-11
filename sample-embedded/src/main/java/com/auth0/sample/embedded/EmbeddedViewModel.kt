@@ -85,6 +85,22 @@ class EmbeddedViewModel(application: Application) : AndroidViewModel(application
     fun verifyPasskey(authenticationResponseJson: String): Unit =
         runTerminalStep { client.verifyPasskey(PasskeyAssertion(authenticationResponseJson)).await() }
 
+    /** Continuation: the server answers with a [NextAction.ConfirmTotp] carrying the secret and URI. */
+    fun enrollTotp(): Unit = runStep { client.enrollTotp().await() }
+
+    /** Terminal step: confirms the authenticator code; yields credentials, or continues with a recovery code to acknowledge. */
+    fun confirmTotp(code: String): Unit = runTerminalStep { client.confirmTotp(code).await() }
+
+    /** Continuation: the server answers with a [NextAction.VerifyOtp] for the code it sent. */
+    fun enrollPhone(phone: String, deliveryMethod: PhoneDeliveryMethod): Unit =
+        runStep { client.enrollPhone(phone, deliveryMethod).await() }
+
+    /** Continuation: the server answers with a [NextAction.VerifyOob] carrying the enrollment URI, polled via [verifyPush]. */
+    fun enrollPush(): Unit = runStep { client.enrollPush().await() }
+
+    /** Continuation: the server answers with a [NextAction.ConfirmRecoveryCode] carrying the new code. */
+    fun enrollRecoveryCode(): Unit = runStep { client.enrollRecoveryCode().await() }
+
     /** Terminal step: acknowledges the rotated recovery code. */
     fun confirmRecoveryCode(): Unit = runTerminalStep { client.confirmRecoveryCode().await() }
 

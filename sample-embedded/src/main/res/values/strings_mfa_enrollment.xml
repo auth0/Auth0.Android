@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_enroll_totp">Set up an authenticator app</string>
+    <string name="content_description_totp_qr">QR code to scan with your authenticator app</string>
+    <string name="content_description_push_qr">QR code to scan with the Guardian app to set up push notifications</string>
+    <string name="label_totp_secret">Secret key</string>
+    <string name="action_confirm_totp">Confirm code</string>
+    <string name="action_enroll_phone">Set up a phone number</string>
+    <string name="action_send_code">Send code</string>
+    <string name="label_enroll_push">Set up push notifications</string>
+    <string name="label_push_app_name">App: %1$s</string>
+    <string name="label_push_store_apple">App Store: %1$s</string>
+    <string name="label_push_store_google">Google Play: %1$s</string>
+    <string name="action_enroll_push">Continue</string>
+    <string name="label_push_enrollment_uri">Enrollment link: %1$s</string>
+    <string name="action_enroll_recovery_code">Generate a recovery code</string>
+    <string name="error_invalid_phone">That phone number isn\'t valid. Check it and try again.</string>
+    <string name="error_too_many_requests">Too many requests. Wait a moment and try again.</string>
+    <string name="error_enrollment_expired">The QR code expired. Start push enrollment again.</string>
+</resources>

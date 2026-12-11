@@ -7,6 +7,9 @@ import com.auth0.android.embedded.passkey.ResidentKey
 import com.auth0.android.embedded.passkey.SignupPasskey
 import com.auth0.android.embedded.passkey.UserVerification
 import com.auth0.android.request.internal.GsonProvider
+import java.net.URI
+import java.net.URISyntaxException
+import java.net.URLDecoder
 
 private const val TAG = "NextActionMapper"
 
@@ -45,6 +48,12 @@ private const val ALG_KEY = "alg"
 private const val AUTHENTICATOR_SELECTION_KEY = "authenticatorSelection"
 private const val RESIDENT_KEY_KEY = "residentKey"
 private const val PUBLIC_KEY_TYPE = "public-key"
+private const val URI_KEY = "uri"
+private const val APPLE_APP_LINK_KEY = "apple_app_link"
+private const val GOOGLE_APP_LINK_KEY = "google_app_link"
+private const val APP_NAME_KEY = "app_name"
+private const val SECRET_PARAMETER = "secret"
+private const val ISSUER_PARAMETER = "issuer"
 
 internal fun List<Map<String, Any>>.toNextActions(): List<NextAction> = mapNotNull { it.toNextAction() }
 
@@ -106,13 +115,32 @@ private fun Map<String, Any>.toNextAction(): NextAction? {
         EmbeddedCapability.VERIFY_OOB -> {
             val pollInMs = (this[POLL_IN_MS_KEY] as? Number)?.toInt()
                 ?: return dropped(raw, POLL_IN_MS_KEY)
-            NextAction.VerifyOob(pollInMs)
+            NextAction.VerifyOob(pollInMs, this[URI_KEY] as? String)
         }
         EmbeddedCapability.VERIFY_RECOVERY_CODE -> NextAction.VerifyRecoveryCode
         EmbeddedCapability.CONFIRM_RECOVERY_CODE -> {
             val newCode = this[NEW_CODE_KEY] as? String ?: return dropped(raw, NEW_CODE_KEY)
             NextAction.ConfirmRecoveryCode(newCode)
         }
+        EmbeddedCapability.ENROLL_TOTP -> NextAction.EnrollTotp
+        EmbeddedCapability.CONFIRM_TOTP -> {
+            val uri = this[URI_KEY] as? String ?: return dropped(raw, URI_KEY)
+            val parsed = uri.parseOtpauth()
+            NextAction.ConfirmTotp(TotpUri(uri, parsed.secret, parsed.issuer, parsed.accountName))
+        }
+        EmbeddedCapability.ENROLL_PHONE -> {
+            val deliveryMethods = (this[DELIVERY_METHODS_KEY] as? List<*>)
+                ?.filterIsInstance<String>()
+                ?.mapNotNull(PhoneDeliveryMethod::fromValue)
+                ?: return dropped(raw, DELIVERY_METHODS_KEY)
+            NextAction.EnrollPhone(deliveryMethods)
+        }
+        EmbeddedCapability.ENROLL_PUSH -> NextAction.EnrollPush(
+            appleAppLink = this[APPLE_APP_LINK_KEY] as? String,
+            googleAppLink = this[GOOGLE_APP_LINK_KEY] as? String,
+            appName = this[APP_NAME_KEY] as? String
+        )
+        EmbeddedCapability.ENROLL_RECOVERY_CODE -> NextAction.EnrollRecoveryCode
         EmbeddedCapability.SIGNUP -> {
             val identifiers = (this[IDENTIFIERS_KEY] as? Map<*, *>)?.toSignupIdentifiers()
                 ?: return dropped(raw, IDENTIFIERS_KEY)
@@ -224,6 +252,43 @@ private fun Map<String, Any>.toSignupPasskey(): SignupPasskey? {
         requestJson = GsonProvider.gson.toJson(params)
     )
 }
+
+private data class OtpauthValues(val secret: String?, val issuer: String?, val accountName: String?)
+
+private val NO_OTPAUTH_VALUES = OtpauthValues(null, null, null)
+
+/**
+ * Reads the secret, issuer and account name of an `otpauth://` URI. The secret is the `secret` query
+ * parameter. The issuer is the `issuer` query parameter, or else the label part before the first `:`. The
+ * account name is the label part after the first `:`, or the whole label when it has no `:`. Every value is
+ * URL-decoded and is `null` when missing. All three are `null` when the URI can't be parsed or has a broken
+ * escape.
+ */
+private fun String.parseOtpauth(): OtpauthValues = try {
+    val uri = URI(this)
+    val secret = uri.rawQuery.queryValue(SECRET_PARAMETER)
+    val issuerParameter = uri.rawQuery.queryValue(ISSUER_PARAMETER)?.takeIf { it.isNotEmpty() }
+    val label = uri.rawPath.orEmpty().removePrefix("/")
+    val separator = label.indexOf(':')
+    val labelIssuer = if (separator >= 0) label.substring(0, separator).decodeLabel().takeIf { it.isNotEmpty() } else null
+    val account = (if (separator >= 0) label.substring(separator + 1) else label).decodeLabel()
+    OtpauthValues(secret, issuerParameter ?: labelIssuer, account.takeIf { it.isNotEmpty() })
+} catch (e: URISyntaxException) {
+    NO_OTPAUTH_VALUES
+} catch (e: IllegalArgumentException) {
+    NO_OTPAUTH_VALUES
+}
+
+private fun String?.queryValue(name: String): String? {
+    val encoded = this?.split('&')
+        ?.map { it.split('=', limit = 2) }
+        ?.firstOrNull { it.size == 2 && it[0] == name }
+        ?.get(1)
+        ?: return null
+    return URLDecoder.decode(encoded, "UTF-8")
+}
+
+private fun String.decodeLabel(): String = URLDecoder.decode(replace("+", "%2B"), "UTF-8").trim()
 
 private fun Number.toWholeInt(): Int? =
     toDouble().takeIf { it % 1.0 == 0.0 && it in Int.MIN_VALUE.toDouble()..Int.MAX_VALUE.toDouble() }?.toInt()

@@ -14,6 +14,7 @@ import com.auth0.android.embedded.authorize.OtpType
 import com.auth0.android.embedded.authorize.PhoneDeliveryMethod
 import com.auth0.android.embedded.authorize.SignupPassword
 import com.auth0.android.embedded.authorize.StepRequest
+import com.auth0.android.embedded.authorize.TotpUri
 import com.auth0.android.embedded.authorize.authorizeCodeAdapter
 import com.auth0.android.embedded.authorize.embeddedAuthErrorAdapter
 import com.auth0.android.embedded.passkey.InvalidPasskeyResponseException
@@ -151,6 +152,9 @@ public class EmbeddedAuthClient private constructor(
      * On success, it yields the [Credentials]. If the server requires further steps the request
      * completes through [EmbeddedAuthException] instead, with
      * [EmbeddedAuthError.InsufficientAuthorization.nextActions] on [EmbeddedAuthException.error].
+     *
+     * It also confirms a phone enrollment: use [OtpType.OOB]. [OtpType.TOTP] during a phone enrollment ends the
+     * flow with [EmbeddedAuthError.InvalidRequest].
      */
     @JvmOverloads
     public fun verifyOtp(
@@ -270,6 +274,11 @@ public class EmbeddedAuthClient private constructor(
      * On approval the server returns an authorization code and this call yields [Credentials].
      * On rejection or expiry the request completes with a terminal [EmbeddedAuthError] such as
      * [EmbeddedAuthError.AuthorizationRejected] or [EmbeddedAuthError.ChallengeExpired].
+     *
+     * It also completes a push enrollment started by [enrollPush]; while enrolling, [NextAction.VerifyOob.uri] is set.
+     * When the enrollment's QR code expires, or the enrollment is replaced or no longer exists, the request completes
+     * with [EmbeddedAuthError.InsufficientAuthorization.Reason.ENROLLMENT_EXPIRED] and the next actions offer
+     * enrollment again.
      */
     public fun verifyOob(): Request<Credentials, EmbeddedAuthException> =
         terminalStep(EmbeddedCapability.VERIFY_OOB)
@@ -292,7 +301,7 @@ public class EmbeddedAuthClient private constructor(
      * Acknowledges the rotated recovery code returned by [verifyRecoveryCode] and completes
      * the flow.
      *
-     * Must only be called after [verifyRecoveryCode] returns a continuation with a
+     * Must only be called after [verifyRecoveryCode] or [enrollRecoveryCode] returns a continuation with a
      * [NextAction.ConfirmRecoveryCode] next action. Display [NextAction.ConfirmRecoveryCode.newCode]
      * to the user before calling this method so they can record their new recovery code.
      *
@@ -300,6 +309,86 @@ public class EmbeddedAuthClient private constructor(
      */
     public fun confirmRecoveryCode(): Request<Credentials, EmbeddedAuthException> =
         terminalStep(EmbeddedCapability.CONFIRM_RECOVERY_CODE)
+
+    /**
+     * Starts enrolling an authenticator app (TOTP). Call it when [NextAction.EnrollTotp] is offered.
+     *
+     * This call never resolves successfully. It completes through [EmbeddedAuthException] whose
+     * [EmbeddedAuthError.InsufficientAuthorization.nextActions] carry [NextAction.ConfirmTotp] first, followed by
+     * the enroll actions again so the user can switch factor. Show [TotpUri.uri] of
+     * [NextAction.ConfirmTotp.totp] as a QR code, or [TotpUri.secret] for manual entry (label the screen with [TotpUri.issuer] and
+     * [TotpUri.accountName]), then call [confirmTotp] with a code from the app.
+     *
+     * When the user already has the maximum number of authenticators, the request completes with the terminal
+     * [EmbeddedAuthError.TooManyAuthenticators].
+     */
+    public fun enrollTotp(): Request<Void?, EmbeddedAuthException> =
+        continueStep(EmbeddedCapability.ENROLL_TOTP)
+
+    /**
+     * Confirms a TOTP enrollment with a [code] from the authenticator app. Call it when [NextAction.ConfirmTotp]
+     * is offered.
+     *
+     * On success, it yields the [Credentials]. When the tenant asks for a recovery code after the first
+     * enrollment, the request completes through [EmbeddedAuthException] instead, with only
+     * [NextAction.EnrollRecoveryCode] in [EmbeddedAuthError.InsufficientAuthorization.nextActions].
+     *
+     * A wrong code completes with [EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_CODE] and the same
+     * next actions; too many wrong codes end the flow with [EmbeddedAuthError.TooManyWrongOtpAttempts]. The SDK
+     * sends [code] as it is.
+     */
+    public fun confirmTotp(code: String): Request<Credentials, EmbeddedAuthException> =
+        terminalStep(EmbeddedCapability.CONFIRM_TOTP) { addParameter(OTP_KEY, code) }
+
+    /**
+     * Starts enrolling [phone] as an MFA factor. Call it when [NextAction.EnrollPhone] is offered, with a
+     * [deliveryMethod] from [NextAction.EnrollPhone.deliveryMethods].
+     *
+     * This call never resolves successfully. The server sends a code, and the request completes through
+     * [EmbeddedAuthException] whose [EmbeddedAuthError.InsufficientAuthorization.nextActions] carry
+     * [NextAction.VerifyOtp] for the masked number first, then the enroll actions again. Confirm with
+     * [verifyOtp] and [OtpType.OOB].
+     *
+     * A number the server rejects completes with
+     * [EmbeddedAuthError.InsufficientAuthorization.Reason.INVALID_PHONE], and a reached message limit with
+     * [EmbeddedAuthError.InsufficientAuthorization.Reason.TOO_MANY_REQUESTS]; both keep the flow open. A
+     * [deliveryMethod] the tenant didn't enable ends the flow with [EmbeddedAuthError.InvalidRequest]. The SDK
+     * sends [phone] as it is.
+     *
+     * When the user already has the maximum number of authenticators, the request completes with the terminal
+     * [EmbeddedAuthError.TooManyAuthenticators].
+     */
+    public fun enrollPhone(phone: String, deliveryMethod: PhoneDeliveryMethod): Request<Void?, EmbeddedAuthException> =
+        continueStep(EmbeddedCapability.ENROLL_PHONE) {
+            addParameter(PHONE_KEY, phone)
+            addParameter(DELIVERY_METHOD_KEY, deliveryMethod.value)
+        }
+
+    /**
+     * Starts enrolling a push notification app. Call it when [NextAction.EnrollPush] is offered.
+     *
+     * This call never resolves successfully. It completes through [EmbeddedAuthException] whose
+     * [EmbeddedAuthError.InsufficientAuthorization.nextActions] carry [NextAction.VerifyOob] with a [NextAction.VerifyOob.uri]
+     * to show as a QR code for the push app. Then poll with [verifyOob] as for a push challenge. A poll completes with
+     * [EmbeddedAuthError.InsufficientAuthorization.Reason.ENROLLMENT_EXPIRED] when the QR code expired, or the
+     * enrollment was replaced or no longer exists; call [enrollPush] again for a new QR code.
+     *
+     * When the user already has the maximum number of authenticators, the request completes with the terminal
+     * [EmbeddedAuthError.TooManyAuthenticators].
+     */
+    public fun enrollPush(): Request<Void?, EmbeddedAuthException> =
+        continueStep(EmbeddedCapability.ENROLL_PUSH)
+
+    /**
+     * Creates a recovery code after the first MFA enrollment. Call it when [NextAction.EnrollRecoveryCode] is
+     * offered.
+     *
+     * This call never resolves successfully. It completes through [EmbeddedAuthException] whose
+     * [EmbeddedAuthError.InsufficientAuthorization.nextActions] carry [NextAction.ConfirmRecoveryCode] with the new
+     * code. Show it to the user, then call [confirmRecoveryCode].
+     */
+    public fun enrollRecoveryCode(): Request<Void?, EmbeddedAuthException> =
+        continueStep(EmbeddedCapability.ENROLL_RECOVERY_CODE)
 
     /**
      * Starts signing up a new user. Call it when [authorize] offered a [NextAction.Signup].
@@ -588,7 +677,12 @@ public class EmbeddedAuthClient private constructor(
             EmbeddedCapability.CONFIRM_RECOVERY_CODE,
             EmbeddedCapability.SIGNUP,
             EmbeddedCapability.CONFIRM_SIGNUP,
-            EmbeddedCapability.VERIFY_PASSKEY
+            EmbeddedCapability.VERIFY_PASSKEY,
+            EmbeddedCapability.ENROLL_TOTP,
+            EmbeddedCapability.CONFIRM_TOTP,
+            EmbeddedCapability.ENROLL_PHONE,
+            EmbeddedCapability.ENROLL_PUSH,
+            EmbeddedCapability.ENROLL_RECOVERY_CODE
         )
     }
 

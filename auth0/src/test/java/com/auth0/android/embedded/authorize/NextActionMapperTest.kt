@@ -8,6 +8,7 @@ import com.google.gson.ToNumberPolicy
 import com.google.gson.reflect.TypeToken
 import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers.containsString
+import org.hamcrest.Matchers.empty
 import org.hamcrest.Matchers.not
 import org.hamcrest.Matchers.`is`
 import org.hamcrest.Matchers.equalTo
@@ -30,6 +31,8 @@ public class NextActionMapperTest {
         const val NAME_KEY = "name"
         const val POLL_IN_MS_KEY = "poll_in_ms"
         const val NEW_CODE_KEY = "new_code"
+        const val TOTP_URI = "otpauth://totp/Example:jane%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example"
+        const val PUSH_URI = "https://push.example.com/enroll?code=abc123"
         const val CREATION_OPTIONS = """{"challenge":"Y3JlYXRl","rp":{"id":"login.example.com","name":"login.example.com"},"user":{"id":"dXNlci1oYW5kbGU","name":"jane@example.com","displayName":"jane@example.com"},"pubKeyCredParams":[{"type":"public-key","alg":-8},{"type":"public-key","alg":-7}],"authenticatorSelection":{"residentKey":"required","userVerification":"preferred"},"timeout":900000}"""
     }
 
@@ -92,6 +95,307 @@ public class NextActionMapperTest {
         assertThat(action, instanceOf(NextAction.VerifyOob::class.java))
         action as NextAction.VerifyOob
         assertThat(action.pollInMs, `is`(5000))
+    }
+
+    // ── Enrollment ──
+
+    @Test
+    public fun testEnrollTotpMapped() {
+        assertThat(actionsOf("""[{"action":"action:enroll:totp:v1"}]""").single(), `is`(NextAction.EnrollTotp))
+    }
+
+    @Test
+    public fun testConfirmTotpMappedWithSecret() {
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$TOTP_URI"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(TOTP_URI, "JBSWY3DPEHPK3PXP", "Example", "jane@example.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpSecretIsUrlDecoded() {
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"otpauth://totp/Example:jane?secret=AB%3DCD"}]""").single()
+
+        assertThat((action as NextAction.ConfirmTotp).totp.secret, `is`("AB=CD"))
+    }
+
+    @Test
+    public fun testConfirmTotpSecretIsNullWhenAbsent() {
+        val uri = "otpauth://totp/Example:jane?issuer=Example"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, null, "Example", "jane"))))
+    }
+
+    @Test
+    public fun testConfirmTotpSecretIsNullWithoutQuery() {
+        val uri = "otpauth://totp/Example:jane"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, null, "Example", "jane"))))
+    }
+
+    @Test
+    public fun testConfirmTotpSecretIsNullWhenTheUriIsMalformed() {
+        val uri = "otpauth://totp/a b?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, null, null, null))))
+    }
+
+    @Test
+    public fun testConfirmTotpSecretIsNullWhenTheEscapeIsBroken() {
+        val uri = "otpauth://totp/Example:jane?secret=AB%Z"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, null, null, null))))
+    }
+
+    @Test
+    public fun testConfirmTotpReadsSecretIssuerAndAccountNameFromAnEncodedUri() {
+        val uri = "otpauth://totp/Example%20Corp:jane%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example%20Corp&algorithm=SHA1&digits=6&period=30"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "JBSWY3DPEHPK3PXP", "Example Corp", "jane@example.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpIssuerComesFromTheLabelWhenTheParameterIsAbsent() {
+        val uri = "otpauth://totp/Example:jane%40example.com?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "Example", "jane@example.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpIssuerParameterWinsOverTheLabelPrefix() {
+        val uri = "otpauth://totp/Old:jane?secret=X&issuer=New"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "New", "jane"))))
+    }
+
+    @Test
+    public fun testConfirmTotpLabelWithoutColonIsTheAccountName() {
+        val uri = "otpauth://totp/jane%40example.com?secret=X&issuer=Example"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "Example", "jane@example.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpIssuerIsNullWithoutParameterAndColon() {
+        val uri = "otpauth://totp/jane?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", null, "jane"))))
+    }
+
+    @Test
+    public fun testConfirmTotpEmptyIssuerParameterFallsBackToTheLabelPrefix() {
+        val uri = "otpauth://totp/Example:jane?secret=X&issuer="
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "Example", "jane"))))
+    }
+
+    @Test
+    public fun testConfirmTotpEncodedColonInTheAccountNameIsNotTheSeparator() {
+        val uri = "otpauth://totp/Example:jane%3Ajones%40example.com?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "Example", "jane:jones@example.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpPlusInTheLabelStaysAPlus() {
+        val uri = "otpauth://totp/Example:jane+tag%40example.com?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", "Example", "jane+tag@example.com"))))
+    }
+
+    @Test
+    public fun testConfirmTotpEmptyLabelHasNoAccountName() {
+        val uri = "otpauth://totp/?secret=X"
+        val action = actionsOf("""[{"action":"action:confirm:totp:v1","uri":"$uri"}]""").single()
+
+        assertThat(action, `is`(NextAction.ConfirmTotp(TotpUri(uri, "X", null, null))))
+    }
+
+    @Test
+    public fun testConfirmTotpDroppedWithoutUri() {
+        assertThat(actionsOf("""[{"action":"action:confirm:totp:v1"}]""").isEmpty(), `is`(true))
+    }
+
+    @Test
+    public fun testConfirmTotpDroppedWhenUriIsNotAString() {
+        assertThat(actionsOf("""[{"action":"action:confirm:totp:v1","uri":5}]""").isEmpty(), `is`(true))
+    }
+
+    @Test
+    public fun testEnrollPhoneMapsBothDeliveryMethods() {
+        val action = actionsOf("""[{"action":"action:enroll:phone:v1","delivery_methods":["text","voice"]}]""").single()
+
+        assertThat(action, `is`(NextAction.EnrollPhone(listOf(PhoneDeliveryMethod.TEXT, PhoneDeliveryMethod.VOICE))))
+    }
+
+    @Test
+    public fun testEnrollPhoneSkipsUnknownDeliveryMethods() {
+        val action = actionsOf("""[{"action":"action:enroll:phone:v1","delivery_methods":["text","carrier-pigeon"]}]""").single()
+
+        assertThat(action, `is`(NextAction.EnrollPhone(listOf(PhoneDeliveryMethod.TEXT))))
+    }
+
+    @Test
+    public fun testEnrollPhoneDroppedWithoutDeliveryMethods() {
+        assertThat(actionsOf("""[{"action":"action:enroll:phone:v1"}]""").isEmpty(), `is`(true))
+    }
+
+    @Test
+    public fun testEnrollPhoneDroppedWhenDeliveryMethodsIsNotAList() {
+        assertThat(actionsOf("""[{"action":"action:enroll:phone:v1","delivery_methods":"text"}]""").isEmpty(), `is`(true))
+    }
+
+    @Test
+    public fun testEnrollPhoneKeepsAnEmptyListWhenNoDeliveryMethodIsKnown() {
+        val action = actionsOf("""[{"action":"action:enroll:phone:v1","delivery_methods":["fax"]}]""").single()
+
+        assertThat((action as NextAction.EnrollPhone).deliveryMethods, `is`(empty()))
+    }
+
+    @Test
+    public fun testEnrollPhoneKeepsAnEmptyDeliveryMethodList() {
+        val action = actionsOf("""[{"action":"action:enroll:phone:v1","delivery_methods":[]}]""").single()
+
+        assertThat((action as NextAction.EnrollPhone).deliveryMethods, `is`(empty()))
+    }
+
+    @Test
+    public fun testEnrollPushMapsTheAppNameAndBothStoreLinks() {
+        val action = actionsOf(
+            """[{"action":"action:enroll:push:v1","app_name":"Acme Guard","apple_app_link":"https://apple.example/app","google_app_link":"https://google.example/app"}]"""
+        ).single()
+
+        assertThat(action, `is`(NextAction.EnrollPush("https://apple.example/app", "https://google.example/app", "Acme Guard")))
+    }
+
+    @Test
+    public fun testEnrollPushFieldsAreOptional() {
+        val action = actionsOf("""[{"action":"action:enroll:push:v1"}]""").single()
+
+        assertThat(action, `is`(NextAction.EnrollPush(null, null, null)))
+    }
+
+    @Test
+    public fun testEnrollPushIgnoresAnAppNameThatIsNotAString() {
+        val action = actionsOf("""[{"action":"action:enroll:push:v1","app_name":1}]""").single()
+
+        assertThat((action as NextAction.EnrollPush).appName, nullValue())
+    }
+
+    @Test
+    public fun testEnrollPushIgnoresALinkThatIsNotAString() {
+        val action = actionsOf("""[{"action":"action:enroll:push:v1","apple_app_link":1}]""").single()
+
+        assertThat((action as NextAction.EnrollPush).appleAppLink, nullValue())
+    }
+
+    @Test
+    public fun testEnrollRecoveryCodeMapped() {
+        assertThat(actionsOf("""[{"action":"action:enroll:recovery-code:v1"}]""").single(), `is`(NextAction.EnrollRecoveryCode))
+    }
+
+    @Test
+    public fun testVerifyOobMapsTheEnrollmentUri() {
+        val action = actionsOf("""[{"action":"action:verify:oob:v1","poll_in_ms":5000,"uri":"$PUSH_URI"}]""").single()
+
+        assertThat(action, `is`(NextAction.VerifyOob(5000, PUSH_URI)))
+    }
+
+    @Test
+    public fun testVerifyOobUriIsNullDuringAChallenge() {
+        val action = actionsOf("""[{"action":"action:verify:oob:v1","poll_in_ms":5000}]""").single()
+
+        assertThat((action as NextAction.VerifyOob).uri, nullValue())
+    }
+
+    @Test
+    public fun testVerifyOobIgnoresAUriThatIsNotAString() {
+        val action = actionsOf("""[{"action":"action:verify:oob:v1","poll_in_ms":5000,"uri":1}]""").single()
+
+        assertThat((action as NextAction.VerifyOob).uri, nullValue())
+    }
+
+    @Test
+    public fun testEnrollmentOfferKeepsTheServerOrder() {
+        val actions = actionsOf(
+            """[{"action":"action:confirm:totp:v1","uri":"$TOTP_URI"},{"action":"action:enroll:totp:v1"},{"action":"action:enroll:phone:v1","delivery_methods":["text"]}]"""
+        )
+
+        assertThat(
+            actions,
+            `is`(
+                listOf(
+                    NextAction.ConfirmTotp(TotpUri(TOTP_URI, "JBSWY3DPEHPK3PXP", "Example", "jane@example.com")),
+                    NextAction.EnrollTotp,
+                    NextAction.EnrollPhone(listOf(PhoneDeliveryMethod.TEXT))
+                )
+            )
+        )
+    }
+
+    @Test
+    public fun testEnrollmentActionsReportTheirCapability() {
+        assertThat(NextAction.EnrollTotp.capability, `is`(EmbeddedCapability.ENROLL_TOTP))
+        assertThat(NextAction.ConfirmTotp(TotpUri(TOTP_URI, null, null, null)).capability, `is`(EmbeddedCapability.CONFIRM_TOTP))
+        assertThat(NextAction.EnrollPhone(listOf(PhoneDeliveryMethod.TEXT)).capability, `is`(EmbeddedCapability.ENROLL_PHONE))
+        assertThat(NextAction.EnrollPush(null, null, null).capability, `is`(EmbeddedCapability.ENROLL_PUSH))
+        assertThat(NextAction.EnrollRecoveryCode.capability, `is`(EmbeddedCapability.ENROLL_RECOVERY_CODE))
+        assertThat(EmbeddedCapability.ENROLL_TOTP.value, `is`("action:enroll:totp:v1"))
+        assertThat(EmbeddedCapability.CONFIRM_TOTP.value, `is`("action:confirm:totp:v1"))
+        assertThat(EmbeddedCapability.ENROLL_PHONE.value, `is`("action:enroll:phone:v1"))
+        assertThat(EmbeddedCapability.ENROLL_PUSH.value, `is`("action:enroll:push:v1"))
+        assertThat(EmbeddedCapability.ENROLL_RECOVERY_CODE.value, `is`("action:enroll:recovery-code:v1"))
+    }
+
+    @Test
+    public fun testConfirmTotpToStringMasksEverything() {
+        val text = NextAction.ConfirmTotp(TotpUri(TOTP_URI, "JBSWY3DPEHPK3PXP", "Example", "jane@example.com")).toString()
+
+        assertThat(text, not(containsString("otpauth")))
+        assertThat(text, not(containsString("JBSWY3DPEHPK3PXP")))
+        assertThat(text, not(containsString("Example")))
+        assertThat(text, not(containsString("jane")))
+    }
+
+    @Test
+    public fun testTotpUriToStringMasksTheUriSecretIssuerAndAccountName() {
+        val text = TotpUri(TOTP_URI, "JBSWY3DPEHPK3PXP", "Example", "jane@example.com").toString()
+
+        assertThat(text, not(containsString("otpauth")))
+        assertThat(text, not(containsString("JBSWY3DPEHPK3PXP")))
+        assertThat(text, not(containsString("Example")))
+        assertThat(text, not(containsString("jane")))
+        assertThat(text, containsString("secret='xxxxx'"))
+        assertThat(text, containsString("issuer='xxxxx'"))
+        assertThat(text, containsString("accountName='xxxxx'"))
+    }
+
+    @Test
+    public fun testTotpUriToStringShowsNullForAbsentValues() {
+        val text = TotpUri(TOTP_URI, null, null, null).toString()
+
+        assertThat(text, not(containsString("otpauth")))
+        assertThat(text, containsString("secret=null"))
+        assertThat(text, containsString("issuer=null"))
+        assertThat(text, containsString("accountName=null"))
+    }
+
+    @Test
+    public fun testVerifyOobToStringMasksTheUri() {
+        val text = NextAction.VerifyOob(5000, PUSH_URI).toString()
+
+        assertThat(text, not(containsString(PUSH_URI)))
     }
 
     @Test
@@ -683,6 +987,9 @@ public class NextActionMapperTest {
         listOf(mapOf<String, Any>(ACTION_KEY to "action:signup:confirm:v1") + fields).toNextActions().first() as NextAction.ConfirmSignup
 
     private fun creationOptions(): MutableMap<String, Any> = parse(CREATION_OPTIONS).toMutableMap()
+
+    private fun actionsOf(json: String): List<NextAction> =
+        parse("""{"next":$json}""").let { @Suppress("UNCHECKED_CAST") (it["next"] as List<Map<String, Any>>).toNextActions() }
 
     private fun parse(json: String): Map<String, Any> =
         GsonBuilder().setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE).create().fromJson(

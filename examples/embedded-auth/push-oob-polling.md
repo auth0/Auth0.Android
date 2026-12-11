@@ -15,6 +15,8 @@ The pattern is always the same:
    - **fails terminally** (`AuthorizationRejected`, `ChallengeExpired`, `SessionExpired`)
      → stop.
 
+`VerifyOob.uri` is set only while enrolling push. See [mfa-enrollment.md](mfa-enrollment.md).
+
 The flow is sequential. To switch to another factor the server offered, or to start a new flow
 with `authorize()`, stop polling first — between polls, while waiting out the interval, not while a
 `verifyOob()` call is in flight. Let an in-flight poll complete first; a poll that completes after
