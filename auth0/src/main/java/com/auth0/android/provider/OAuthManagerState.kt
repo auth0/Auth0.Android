@@ -94,7 +94,7 @@ internal data class OAuthManagerState(
                     CustomTabsOptions::class.java
                 ) ?: error("Couldn't deserialize from Parcel")
 
-                val auth0 = Auth0.getInstance(
+                val auth0 = Auth0.getOrCreateInstance(
                     clientId = oauthManagerJson.auth0ClientId,
                     domain = oauthManagerJson.auth0DomainUrl,
                     configurationDomain = oauthManagerJson.auth0ConfigurationUrl,
