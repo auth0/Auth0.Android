@@ -8,6 +8,7 @@ import okhttp3.RequestBody
 import okhttp3.Response
 import okio.BufferedSink
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.ProtocolException
 
 /**
@@ -28,11 +29,15 @@ internal class SendOnceInterceptor : Interceptor {
         request.body?.let {
             request = request.newBuilder().method(request.method, it.toOneShot()).build()
         }
-        try {
-            return chain.proceed(request)
+        val response = try {
+            chain.proceed(request)
         } catch (e: NonRetryableException) {
             throw e.cause
         }
+        if (response.code != HIDDEN_CLIENT_TIMEOUT) {
+            return response
+        }
+        return response.newBuilder().code(HttpURLConnection.HTTP_CLIENT_TIMEOUT).build()
     }
 
     /**
@@ -45,11 +50,15 @@ internal class SendOnceInterceptor : Interceptor {
             if (!isDPoPRequest(request) || request.body != null) {
                 return chain.proceed(request)
             }
-            try {
-                return chain.proceed(request)
+            val response = try {
+                chain.proceed(request)
             } catch (e: IOException) {
                 throw NonRetryableException(e)
             }
+            if (response.code != HttpURLConnection.HTTP_CLIENT_TIMEOUT) {
+                return response
+            }
+            return response.newBuilder().code(HIDDEN_CLIENT_TIMEOUT).build()
         }
     }
 
@@ -57,6 +66,10 @@ internal class SendOnceInterceptor : Interceptor {
     private class NonRetryableException(override val cause: IOException) : ProtocolException()
 
     private companion object {
+        // OkHttp resends a request without a body after a 408. [Network] hides that status from it,
+        // and the outer interceptor puts it back.
+        private const val HIDDEN_CLIENT_TIMEOUT = 1408
+
         private fun isDPoPRequest(request: Request): Boolean =
             request.header(DPoPUtil.DPOP_HEADER) != null
 

@@ -366,6 +366,20 @@ public class DefaultClientTest {
     }
 
     @Test
+    public fun shouldNotResendDPoPGetRequestOnRequestTimeout() {
+        enqueueMockResponse(408, JSON_ERROR)
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+
+        val response = executeRequest(
+            HttpMethod.GET,
+            requestHeaders = mutableMapOf("DPoP" to "proof")
+        )
+
+        responseAssertions(response, 408, JSON_ERROR)
+        assertThat(mockServer.requestCount, equalTo(1))
+    }
+
+    @Test
     public fun shouldThrowOriginalExceptionWhenRedirectedDPoPPostRequestFails() {
         // OkHttp follows a 302 with a GET
         mockServer.enqueue(MockResponse().setResponseCode(302).setHeader("Location", URL_PATH))
