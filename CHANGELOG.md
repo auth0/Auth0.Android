@@ -1,5 +1,12 @@
 # Change Log
 
+## [5.0.0-beta.6](https://github.com/auth0/Auth0.Android/tree/5.0.0-beta.6) (2026-12-14)
+[Full Changelog](https://github.com/auth0/Auth0.Android/compare/5.0.0-beta.5...5.0.0-beta.6)
+
+**Added**
+- feat(embedded): add Actions custom errors and signup custom fields  [\#1156](https://github.com/auth0/Auth0.Android/pull/1156) ([pmathew92](https://github.com/pmathew92))
+- feat(embedded): add MFA enrollment to the embedded flow [\#1155](https://github.com/auth0/Auth0.Android/pull/1155) ([pmathew92](https://github.com/pmathew92))
+
 ## [5.0.0-beta.5](https://github.com/auth0/Auth0.Android/tree/5.0.0-beta.5) (2026-12-03)
 [Full Changelog](https://github.com/auth0/Auth0.Android/compare/5.0.0-beta.4...5.0.0-beta.5)
 
