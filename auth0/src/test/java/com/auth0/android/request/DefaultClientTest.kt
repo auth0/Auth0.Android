@@ -34,6 +34,7 @@ import java.io.IOException
 import java.io.InputStreamReader
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.ProtocolException
 import java.nio.charset.StandardCharsets
 import java.util.stream.Collectors
 
@@ -98,7 +99,7 @@ public class DefaultClientTest {
     @Suppress("DEPRECATION")
     public fun shouldHaveLoggingDisabledByDefault() {
         val netClient = DefaultClient(enableLogging = false)
-        assertThat(netClient.okHttpClient.interceptors, hasSize(1))
+        assertThat(netClient.okHttpClient.interceptors, hasSize(2))
         val interceptor: Interceptor = netClient.okHttpClient.interceptors[0]
         assert(
             interceptor is RetryInterceptor,
@@ -109,7 +110,7 @@ public class DefaultClientTest {
     @Suppress("DEPRECATION")
     public fun shouldHaveRetryInterceptorEnabled() {
         val netClient = DefaultClient(enableLogging = false)
-        assertThat(netClient.okHttpClient.interceptors, hasSize(1))
+        assertThat(netClient.okHttpClient.interceptors, hasSize(2))
         val interceptor: Interceptor = netClient.okHttpClient.interceptors[0]
         assert(
             interceptor is RetryInterceptor,
@@ -120,7 +121,7 @@ public class DefaultClientTest {
     @Suppress("DEPRECATION")
     public fun shouldHaveLoggingEnabledIfSpecified() {
         val netClient = DefaultClient(enableLogging = true)
-        assertThat(netClient.okHttpClient.interceptors, hasSize(2))
+        assertThat(netClient.okHttpClient.interceptors, hasSize(3))
 
         val interceptor: Interceptor = netClient.okHttpClient.interceptors[1]
         assertThat(
@@ -250,57 +251,26 @@ public class DefaultClientTest {
     }
 
     @Test
-    public fun shouldHaveNonRetryableClientConfigured() {
-        val client = createDefaultClientForTest(mapOf())
-
-        assertThat(client.okHttpClient, notNullValue())
-        assertThat(client.nonRetryableOkHttpClient, notNullValue())
-
-        assertThat(client.okHttpClient.retryOnConnectionFailure, equalTo(true))
-        assertThat(client.nonRetryableOkHttpClient.retryOnConnectionFailure, equalTo(false))
-    }
-
-    @Test
-    public fun shouldShareSameConfigBetweenClients() {
-        val client = createDefaultClientForTest(mapOf())
-
-        assertThat(
-            client.okHttpClient.interceptors.size,
-            equalTo(client.nonRetryableOkHttpClient.interceptors.size)
-        )
-
-        assertThat(
-            client.okHttpClient.interceptors[0] is RetryInterceptor,
-            equalTo(true)
-        )
-        assertThat(
-            client.nonRetryableOkHttpClient.interceptors[0] is RetryInterceptor,
-            equalTo(true)
-        )
-        assertThat(
-            client.okHttpClient.connectTimeoutMillis,
-            equalTo(client.nonRetryableOkHttpClient.connectTimeoutMillis)
-        )
-        assertThat(
-            client.okHttpClient.readTimeoutMillis,
-            equalTo(client.nonRetryableOkHttpClient.readTimeoutMillis)
-        )
-    }
-
-    @Test
-    public fun shouldTryNextAddressForDPoPRequestWhenFirstAddressFails() {
-        // The server listens on localhost. Nothing listens on the other loopback address,
-        // which comes first, like a broken IPv6 route.
-        val localhost = InetAddress.getByName("localhost")
-        val unused = InetAddress.getByName(if (localhost is Inet6Address) "127.0.0.1" else "::1")
-        val dns = object : Dns {
-            override fun lookup(hostname: String): List<InetAddress> = listOf(unused, localhost)
-        }
+    public fun shouldTryNextAddressForDPoPPostRequestWhenFirstAddressFails() {
         enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
 
         val response = executeRequest(
             HttpMethod.POST,
-            createDefaultClientForTest(mapOf(), dns),
+            createDefaultClientForTest(mapOf(), dnsWithUnusedFirstAddress()),
+            requestHeaders = mutableMapOf("DPoP" to "proof")
+        )
+
+        responseAssertions(response, STATUS_SUCCESS, JSON_OK)
+        assertThat(mockServer.requestCount, equalTo(1))
+    }
+
+    @Test
+    public fun shouldTryNextAddressForDPoPGetRequestWhenFirstAddressFails() {
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+
+        val response = executeRequest(
+            HttpMethod.GET,
+            createDefaultClientForTest(mapOf(), dnsWithUnusedFirstAddress()),
             requestHeaders = mutableMapOf("DPoP" to "proof")
         )
 
@@ -388,10 +358,42 @@ public class DefaultClientTest {
         executeRequest(HttpMethod.GET, requestHeaders = mutableMapOf("DPoP" to "proof"))
             .body.use { it.readBytes() }
 
-        Assert.assertThrows(IOException::class.java) {
+        val exception = Assert.assertThrows(IOException::class.java) {
             executeRequest(HttpMethod.GET, requestHeaders = mutableMapOf("DPoP" to "proof"))
         }
+        assertThat(exception, not(instanceOf(ProtocolException::class.java)))
         assertThat(mockServer.requestCount, equalTo(2))
+    }
+
+    @Test
+    public fun shouldThrowOriginalExceptionWhenRedirectedDPoPPostRequestFails() {
+        // OkHttp follows a 302 with a GET
+        mockServer.enqueue(MockResponse().setResponseCode(302).setHeader("Location", URL_PATH))
+        mockServer.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+
+        val exception = Assert.assertThrows(IOException::class.java) {
+            executeRequest(HttpMethod.POST, requestHeaders = mutableMapOf("DPoP" to "proof"))
+        }
+        assertThat(exception, not(instanceOf(ProtocolException::class.java)))
+        assertThat(mockServer.requestCount, equalTo(2))
+    }
+
+    @Test
+    public fun shouldLogDPoPRequestBody() {
+        val logs = mutableListOf<String>()
+        val client = DefaultClient.Builder()
+            .enableLogging(true)
+            .logger { message -> logs.add(message) }
+            .sslSocketFactory(
+                SSLTestUtils.clientCertificates.sslSocketFactory(),
+                SSLTestUtils.clientCertificates.trustManager
+            )
+            .build()
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+
+        executeRequest(HttpMethod.POST, client, mutableMapOf("DPoP" to "proof"))
+
+        assertThat(logs, hasItem("""{"customer":"john-doe"}"""))
     }
 
     //Helper methods
@@ -478,6 +480,16 @@ public class DefaultClientTest {
         return gson.fromJson(text, mapType)
     }
 
+    // The server listens on localhost. Nothing listens on the other loopback address,
+    // which comes first, like a broken IPv6 route.
+    private fun dnsWithUnusedFirstAddress(): Dns {
+        val localhost = InetAddress.getByName("localhost")
+        val unused = InetAddress.getByName(if (localhost is Inet6Address) "127.0.0.1" else "::1")
+        return object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> = listOf(unused, localhost)
+        }
+    }
+
     private fun createDefaultClientForTest(
         defaultHeaders: Map<String, String>,
         dns: Dns = Dns.SYSTEM
@@ -503,7 +515,7 @@ public class DefaultClientTest {
         assertThat(client.okHttpClient.readTimeoutMillis, equalTo(10 * 1000))
         assertThat(client.okHttpClient.writeTimeoutMillis, equalTo(10 * 1000))
         assertThat(client.okHttpClient.callTimeoutMillis, equalTo(0))
-        assertThat(client.okHttpClient.interceptors, hasSize(1))
+        assertThat(client.okHttpClient.interceptors, hasSize(2))
         assertThat(client.okHttpClient.interceptors[0] is RetryInterceptor, equalTo(true))
     }
 
@@ -558,7 +570,7 @@ public class DefaultClientTest {
         val client = DefaultClient.Builder()
             .enableLogging(true)
             .build()
-        assertThat(client.okHttpClient.interceptors, hasSize(2))
+        assertThat(client.okHttpClient.interceptors, hasSize(3))
         val loggingInterceptor = client.okHttpClient.interceptors[1] as HttpLoggingInterceptor
         assertThat(loggingInterceptor.level, equalTo(HttpLoggingInterceptor.Level.BODY))
     }
@@ -568,7 +580,7 @@ public class DefaultClientTest {
         val client = DefaultClient.Builder()
             .enableLogging(false)
             .build()
-        assertThat(client.okHttpClient.interceptors, hasSize(1))
+        assertThat(client.okHttpClient.interceptors, hasSize(2))
         assertThat(client.okHttpClient.interceptors[0] is RetryInterceptor, equalTo(true))
     }
 
@@ -586,7 +598,7 @@ public class DefaultClientTest {
             )
             .build()
 
-        assertThat(client.okHttpClient.interceptors, hasSize(2))
+        assertThat(client.okHttpClient.interceptors, hasSize(3))
         assertThat(client.okHttpClient.interceptors[1] is HttpLoggingInterceptor, equalTo(true))
 
         enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
@@ -611,41 +623,12 @@ public class DefaultClientTest {
     }
 
     @Test
-    public fun builderNonRetryableClientShouldInheritConfiguration() {
-        val client = DefaultClient.Builder()
-            .connectTimeout(25)
-            .readTimeout(35)
-            .writeTimeout(45)
-            .enableLogging(true)
-            .build()
-
-        assertThat(
-            client.nonRetryableOkHttpClient.connectTimeoutMillis,
-            equalTo(client.okHttpClient.connectTimeoutMillis)
-        )
-        assertThat(
-            client.nonRetryableOkHttpClient.readTimeoutMillis,
-            equalTo(client.okHttpClient.readTimeoutMillis)
-        )
-        assertThat(
-            client.nonRetryableOkHttpClient.writeTimeoutMillis,
-            equalTo(client.okHttpClient.writeTimeoutMillis)
-        )
-        assertThat(
-            client.nonRetryableOkHttpClient.interceptors.size,
-            equalTo(client.okHttpClient.interceptors.size)
-        )
-        assertThat(client.okHttpClient.retryOnConnectionFailure, equalTo(true))
-        assertThat(client.nonRetryableOkHttpClient.retryOnConnectionFailure, equalTo(false))
-    }
-
-    @Test
     @Suppress("DEPRECATION")
     public fun legacyConstructorShouldStillWork() {
         val client = DefaultClient()
         assertThat(client.okHttpClient.connectTimeoutMillis, equalTo(10 * 1000))
         assertThat(client.okHttpClient.readTimeoutMillis, equalTo(10 * 1000))
-        assertThat(client.okHttpClient.interceptors, hasSize(1))
+        assertThat(client.okHttpClient.interceptors, hasSize(2))
         assertThat(client.okHttpClient.interceptors[0] is RetryInterceptor, equalTo(true))
     }
 
@@ -660,7 +643,7 @@ public class DefaultClientTest {
         )
         assertThat(client.okHttpClient.connectTimeoutMillis, equalTo(30 * 1000))
         assertThat(client.okHttpClient.readTimeoutMillis, equalTo(45 * 1000))
-        assertThat(client.okHttpClient.interceptors, hasSize(2))
+        assertThat(client.okHttpClient.interceptors, hasSize(3))
         assertThat(client.okHttpClient.interceptors[0] is RetryInterceptor, equalTo(true))
         assertThat(client.okHttpClient.interceptors[1] is HttpLoggingInterceptor, equalTo(true))
     }
