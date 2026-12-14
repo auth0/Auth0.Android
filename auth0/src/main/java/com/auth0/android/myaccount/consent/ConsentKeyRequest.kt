@@ -3,8 +3,11 @@ package com.auth0.android.myaccount.consent
 import com.auth0.android.callback.Callback
 import com.auth0.android.myaccount.MyAccountException
 import com.auth0.android.request.Request
+import com.auth0.android.request.RequestValidator
 import com.auth0.android.request.internal.CommonThreadSwitcher
 import com.auth0.android.request.internal.ThreadSwitcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Wraps a key request with a local step before it ([before]: checks, adding the JWK) and after a
@@ -45,10 +48,8 @@ internal class ConsentKeyRequest<T>(
     @JvmSynthetic
     @Throws(MyAccountException::class)
     override suspend fun await(): T {
-        runLocal { before(request) }
-        val result = request.await()
-        runLocal { after(result) }
-        return result
+        // One blocking step, so a cancellation after the server's response can't skip [after].
+        return withContext(Dispatchers.IO) { execute() }
     }
 
     @Throws(MyAccountException::class)
@@ -76,6 +77,11 @@ internal class ConsentKeyRequest<T>(
 
     override fun addHeader(name: String, value: String): Request<T, MyAccountException> {
         request.addHeader(name, value)
+        return this
+    }
+
+    override fun addValidator(validator: RequestValidator): Request<T, MyAccountException> {
+        request.addValidator(validator)
         return this
     }
 

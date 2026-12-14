@@ -235,6 +235,29 @@ public class ConsentSigningKeyTest {
         )
     }
 
+    @Test
+    public fun `a handle whose key was replaced under the same label can't sign or register`() {
+        val stale = ConsentSigningKey.generate("k", ConsentSigningProtection.NONE)
+        ConsentSigningKey.delete("k")
+        val replacement = ConsentSigningKey.generate("k", ConsentSigningProtection.NONE)
+        replacement.saveRegistration("csk_new", "user_1")
+
+        listOf<() -> Unit>(
+            { stale.initSignature() },
+            { stale.publicJwk() },
+            { stale.saveRegistration("csk_old", "user_1") }
+        ).forEach { call ->
+            assertThat(
+                assertThrows(ConsentSigningException::class.java) { call() },
+                Matchers.`is`(ConsentSigningException.KEY_NOT_FOUND)
+            )
+        }
+        // The replacement's registration is untouched, and it still works.
+        assertThat(replacement.kid, Matchers.`is`("csk_new"))
+        replacement.initSignature()
+        assertThat(ConsentSigningKey.load("k")!!.kid, Matchers.`is`("csk_new"))
+    }
+
     // Key generation errors
 
     @Test

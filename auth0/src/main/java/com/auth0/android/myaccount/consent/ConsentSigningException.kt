@@ -134,7 +134,10 @@ public class ConsentSigningException internal constructor(
         public val SDK_NOT_INITIALIZED: ConsentSigningException =
             ConsentSigningException(Code.SDK_NOT_INITIALIZED)
 
-        /** `execute()` can't show an authentication prompt. Use `start()` or `await()`. */
+        /**
+         * `execute()` can't show an authentication prompt or wait for a [ConsentSigner] that
+         * completes later. Use `start()` or `await()`.
+         */
         @JvmField
         public val PROMPT_REQUIRES_ASYNC: ConsentSigningException =
             ConsentSigningException(Code.PROMPT_REQUIRES_ASYNC)
@@ -160,7 +163,7 @@ public class ConsentSigningException internal constructor(
             Code.CONSENT_EXPIRED -> "The consent has expired."
             Code.NO_ACTIVITY -> "The activity is no longer available to show the authentication prompt."
             Code.SDK_NOT_INITIALIZED -> "The SDK has no application context. Call Auth0.getInstance(context, ...) at app start."
-            Code.PROMPT_REQUIRES_ASYNC -> "A key that requires user authentication can't be used with execute(). Use start() or await()."
+            Code.PROMPT_REQUIRES_ASYNC -> "Signing needs user authentication or completes later, so it can't run from execute(). Use start() or await()."
             Code.SIGNING_FAILED -> "A Keystore or signing operation failed."
         }
     }

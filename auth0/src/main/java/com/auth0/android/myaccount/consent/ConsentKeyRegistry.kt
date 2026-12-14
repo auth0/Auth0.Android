@@ -28,9 +28,10 @@ internal class ConsentKeyRegistry(private val storage: Storage) {
     }
 
     fun saveRegistration(label: String, kid: String, subject: String?) {
-        storage.store(kidKey(label), kid)
+        // The kid is written last, so the lookup and subject exist whenever the kid is visible.
         storage.store(subjectKey(label), subject)
         storage.store(kidLookupKey(kid), label)
+        storage.store(kidKey(label), kid)
     }
 
     fun clear(label: String) {

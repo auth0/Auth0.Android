@@ -847,8 +847,8 @@ How it works:
 
 1. Generate a `ConsentSigningKey` in the Android Keystore and register its public key with Auth0. Do this once per protection factor; a user can have up to 8 registered keys.
 2. Fetch the consent with `getConsent()` or `getConsents()`.
-3. Approve a **rich consent** (one with `authorization_details`) with `approveConsent(consent, key, activity)`. The SDK signs the consent's `authorization_details`, `consent_id` and `created_at` with ES256, prompting for biometrics or the device credential if the key requires it, and sends the signature to Auth0.
-4. Approve consents **without** `authorization_details` with the unsigned `approveConsent(consent)`. They must not be signed.
+3. Approve a **rich consent** (one with a non-empty `authorization_details`) with `approveConsent(consent, key, activity)`. The SDK signs the consent's `authorization_details`, `consent_id` and `created_at` with ES256, prompting for biometrics or the device credential if the key requires it, and sends the signature to Auth0.
+4. Approve consents **without** `authorization_details` (missing or `[]`) with the unsigned `approveConsent(consent)`. They must not be signed.
 
 Consent types are in `com.auth0.android.result`; key types are in `com.auth0.android.myaccount.consent`.
 
@@ -941,7 +941,7 @@ if (key.getKid() == null) {
 
 #### Recover from key errors
 
-Keys survive logout: a key identifies the device, not the session, and it's registered with Auth0. The stored user check (`KEY_BELONGS_TO_ANOTHER_USER`) blocks another user from signing with it. To remove keys on logout, for example on shared devices, call `deleteConsentSigningKey(kid)`.
+Keys survive logout: a key identifies the device, not the session, and it's registered with Auth0. When both the stored user and the current access token have a `sub`, the SDK refuses to sign for another user (`KEY_BELONGS_TO_ANOTHER_USER`); with an opaque token it can't check. To remove keys on logout, for example on shared devices, call `deleteConsentSigningKey(kid)`.
 
 | Situation | Error | What to do |
 |---|---|---|
@@ -949,8 +949,8 @@ Keys survive logout: a key identifies the device, not the session, and it's regi
 | `register` for a key that already has a `kid` | `KEY_ALREADY_REGISTERED` | Nothing: it's registered |
 | `register` fails (network, 400, 401/403, 429) | `MyAccountException` | The key stays unregistered (`kid == null`), which is safe. Retry `register` with the same key |
 | `register` fails with 422 | `MyAccountException` (422) | The user has 8 keys. List them with `getConsentSigningKeys()`, delete an unused one with `deleteConsentSigningKey(kid)`, then retry |
-| `register` timed out, but Auth0 may have created the key | `MyAccountException` (network) | Retry with the same key. Then delete any duplicate with the same `deviceIdentifier` from `getConsentSigningKeys()` |
-| A new biometric was enrolled | `KEY_INVALIDATED` | `deleteConsentSigningKey(key.kid)`, then `generate` and `register` a new key |
+| `register` timed out, but Auth0 may have created the key | `MyAccountException` (network) | Retry with the same key. Then, from `getConsentSigningKeys()`, delete keys with the same `deviceIdentifier` whose `kid` differs from `key.kid`. Never delete `key.kid` itself |
+| A new biometric was enrolled | `KEY_INVALIDATED` | `key.kid?.let { deleteConsentSigningKey(it) }`, then `generate` and `register` a new key |
 | Key API used before the SDK stored a context | `SDK_NOT_INITIALIZED` | Call `Auth0.getInstance(context, ...)` at app start |
 | Approve with a key that has no `kid` | `KEY_NOT_REGISTERED` | Register the key first |
 | Key registered for another user | `KEY_BELONGS_TO_ANOTHER_USER` | Generate and register a new key, with a different label, for this user |
@@ -1066,7 +1066,7 @@ myAccountClient.approveConsent(consent, key, activity, challengeResponse, new Co
 ```
 </details>
 
-If the activity is destroyed while the prompt is showing (for example, on a configuration change), the request fails with `USER_CANCELLED` or `NO_ACTIVITY`; start it again from the new activity.
+On a configuration change (for example, rotation) the system prompt can stay open and the request can still complete, so handle the result somewhere that outlives the activity, such as a `ViewModel` calling `await()`. If the activity is finished, the request fails with `USER_CANCELLED` or `NO_ACTIVITY`.
 
 #### Approve a consent without a signature
 **Scopes required:** `create:me:consents`

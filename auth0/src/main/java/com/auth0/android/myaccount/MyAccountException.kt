@@ -108,8 +108,12 @@ public class MyAccountException @JvmOverloads constructor(
         get() = cause is NetworkErrorException
 
     /**
-     * The local error when a consent request failed before reaching the server, e.g. the user
-     * cancelled the authentication prompt. `null` for server and network errors.
+     * The local error when a consent request failed on the device, e.g. the user cancelled the
+     * authentication prompt. `null` for server and network errors.
+     *
+     * Approvals fail locally before anything is sent. Key requests can also fail locally after
+     * the server succeeded (e.g. a key deleted from Auth0 whose local Keystore entry couldn't be
+     * removed), so don't use this to infer that no request was sent.
      *
      * ## Availability
      *

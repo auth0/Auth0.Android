@@ -3,6 +3,8 @@ package com.auth0.android.myaccount.consent
 import com.auth0.android.callback.Callback
 import com.auth0.android.myaccount.MyAccountException
 import com.auth0.android.request.Request
+import com.auth0.android.request.RequestValidator
+import com.auth0.android.request.internal.ThreadSwitcher
 import com.auth0.android.result.Consent
 import com.auth0.android.result.ConsentDecision
 import com.auth0.android.result.ConsentDecisionStatus
@@ -315,6 +317,56 @@ public class ConsentApprovalRequestTest {
 
         assertThat(source.cancelled, Matchers.`is`(true))
         verify(decideRequest, never()).execute()
+    }
+
+    @Test
+    public fun `await cancelled before signing starts shows no prompt`(): Unit = runTest {
+        val queued = mutableListOf<Runnable>()
+        val switcher = object : ThreadSwitcher {
+            override fun mainThread(runnable: Runnable) {
+                queued.add(runnable)
+            }
+
+            override fun backgroundThread(runnable: Runnable) = runnable.run()
+        }
+        val request = ConsentApprovalRequest(decideRequest, ConsentFixtures.consent(), source, switcher)
+
+        val job = async(start = CoroutineStart.UNDISPATCHED) { request.await() }
+        job.cancel()
+        queued.toList().forEach { it.run() }
+
+        assertThat(source.signCalls, Matchers.`is`(0))
+        verify(decideRequest, never()).execute()
+    }
+
+    @Test
+    public fun `a consent that expires while signing is not sent`() {
+        val consent = ConsentFixtures.consentWith("""[{"type":"t"}]""", expiresAt = "2026-01-01T00:00:00Z")
+        var clock = 1_700_000_000_000L
+        val signing = object : ConsentSignatureSource() {
+            override val requiresPrompt = false
+            override fun prepare() = "csk_1"
+            override fun sign(input: ByteArray, callback: Callback<ByteArray, ConsentSigningException>) {
+                clock = 1_800_000_000_000L // the user took past expires_at
+                callback.onSuccess(ByteArray(64) { 1 })
+            }
+        }
+
+        val error = executeForError {
+            ConsentApprovalRequest(decideRequest, consent, signing, now = { clock }).execute()
+        }
+
+        assertThat(error.consentSigningError, Matchers.`is`(ConsentSigningException.CONSENT_EXPIRED))
+        verify(decideRequest, never()).execute()
+    }
+
+    @Test
+    public fun `validators are forwarded to the decide request`() {
+        val validator = mock<RequestValidator>()
+        val request = request()
+
+        assertThat(request.addValidator(validator), Matchers.sameInstance(request))
+        verify(decideRequest).addValidator(validator)
     }
 
     @Test

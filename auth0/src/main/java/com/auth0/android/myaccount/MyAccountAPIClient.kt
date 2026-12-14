@@ -1260,8 +1260,9 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      *   which is safe. Retry with the same key.
      * - 422: the user already has the maximum number of keys (8). List them with
      *   [getConsentSigningKeys], delete an unused one with [deleteConsentSigningKey], then retry.
-     * - Timeout: the server may have created the key anyway. Retry with the same key, then delete
-     *   any duplicate with the same `device_identifier` found with [getConsentSigningKeys].
+     * - Timeout: the server may have created the key anyway. Retry with the same key, then, from
+     *   [getConsentSigningKeys], delete keys with the same `device_identifier` whose `kid` is not
+     *   the key's [ConsentSigningKey.kid]. Never delete the key's own `kid`.
      * - [ConsentSigningException.KEY_ALREADY_REGISTERED]: nothing to do, the key is registered.
      *
      * ## Availability

@@ -365,9 +365,11 @@ Let the user approve or deny consent requests, and sign approvals of rich consen
 ```kotlin
 val client = MyAccountAPIClient(account, accessToken)
 
-// Once per device: create and register a biometric-protected key
-val key = ConsentSigningKey.load("biometric")
-    ?: ConsentSigningKey.generate("biometric", ConsentSigningProtection.BIOMETRIC)
+// Once per user on this device: create and register a biometric-protected key.
+// Keys survive logout, so use a label per user on shared devices.
+val label = "biometric-$userId"
+val key = ConsentSigningKey.load(label)
+    ?: ConsentSigningKey.generate(label, ConsentSigningProtection.BIOMETRIC)
 if (key.kid == null) client.registerConsentSigningKey(key, "Pixel 9").await()
 
 // Approve with a signature (shows the biometric prompt)

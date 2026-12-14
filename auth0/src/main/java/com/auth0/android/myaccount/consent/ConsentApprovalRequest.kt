@@ -3,6 +3,7 @@ package com.auth0.android.myaccount.consent
 import com.auth0.android.callback.Callback
 import com.auth0.android.myaccount.MyAccountException
 import com.auth0.android.request.Request
+import com.auth0.android.request.RequestValidator
 import com.auth0.android.request.internal.CommonThreadSwitcher
 import com.auth0.android.request.internal.ThreadSwitcher
 import com.auth0.android.result.Consent
@@ -67,6 +68,8 @@ internal class ConsentApprovalRequest(
         val rawSignature = suspendCancellableCoroutine<ByteArray> { continuation ->
             continuation.invokeOnCancellation { threadSwitcher.mainThread { source.cancel() } }
             threadSwitcher.mainThread {
+                // Cancelled before this ran: the cancel handler found no prompt, so don't show one.
+                if (!continuation.isActive) return@mainThread
                 source.sign(prepared.input, object : Callback<ByteArray, ConsentSigningException> {
                     override fun onSuccess(result: ByteArray) {
                         continuation.resume(result)
@@ -136,6 +139,11 @@ internal class ConsentApprovalRequest(
         return this
     }
 
+    override fun addValidator(validator: RequestValidator): Request<ConsentDecision, MyAccountException> {
+        decideRequest.addValidator(validator)
+        return this
+    }
+
     private fun prepare(): Prepared {
         val payload = ConsentJws.payload(consent)
         if (isExpired()) {
@@ -146,6 +154,10 @@ internal class ConsentApprovalRequest(
     }
 
     private fun attachSignature(prepared: Prepared, rawSignature: ByteArray) {
+        // Checked again: the consent may have expired while the user was authenticating.
+        if (isExpired()) {
+            throw ConsentSigningException.CONSENT_EXPIRED
+        }
         val jws = ConsentJws.compact(prepared.signingInput, rawSignature)
         decideRequest.addParameter(SIGNATURE_KEY, jws)
         decideRequest.addParameter(KID_KEY, prepared.kid)

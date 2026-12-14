@@ -8,6 +8,7 @@ import com.auth0.android.authentication.storage.BiometricAuthenticator
 import com.auth0.android.callback.Callback
 import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -195,6 +196,12 @@ public class ConsentPromptSignerTest {
 
         assertThat(launched, Matchers.nullValue())
         assertThat(result.error, Matchers.`is`(ConsentSigningException.PROTECTION_UNSUPPORTED))
+    }
+
+    @Test
+    public fun `blank prompt text is rejected when the options are created`() {
+        assertThrows(IllegalArgumentException::class.java) { ConsentPromptOptions(title = " ") }
+        assertThrows(IllegalArgumentException::class.java) { ConsentPromptOptions(negativeButtonText = "") }
     }
 
     private companion object {
