@@ -143,8 +143,8 @@ public open class Auth0 private constructor(
          *
          * Also stores the application context (not the [context] itself, so an `Activity` can't
          * leak) for SDK features that need one. If [context] has no application context yet (e.g.
-         * when called from `Application.attachBaseContext`), nothing is stored and any context
-         * stored earlier is kept. Call it once at app start, e.g. in `Application.onCreate`.
+         * when called from `Application.attachBaseContext`), [context] itself is stored. Call it
+         * once at app start, e.g. in `Application.onCreate`.
          *
          * @param context a valid context
          * @param clientId of your Auth0 application
@@ -159,11 +159,10 @@ public open class Auth0 private constructor(
             configurationDomain: String?
         ): Auth0 {
             val auth0 = getOrCreateInstance(clientId, domain, configurationDomain)
-            // Only an application context is stored, so an Activity can't leak. It's null before
-            // the Application is attached (e.g. in attachBaseContext) and for test doubles; nothing
-            // is stored then rather than throwing, which would break existing getInstance(context)
-            // callers. Features that need the context fail later with a clear error.
-            context.applicationContext?.let { applicationContext = it }
+            // getApplicationContext() is null before the Application is attached (e.g. in
+            // attachBaseContext) and for test doubles. The given context is stored then: at that
+            // point it's the Application or its base context, not an Activity, so it can't leak.
+            applicationContext = context.applicationContext ?: context
             return auth0
         }
 
