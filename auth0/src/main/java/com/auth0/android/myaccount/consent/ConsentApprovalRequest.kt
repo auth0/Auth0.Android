@@ -17,7 +17,8 @@ import kotlin.coroutines.resumeWithException
 /**
  * Signed approval: local checks → payload → signature (with a prompt if the key needs one) →
  * `POST /consents/{id}/decide` with `signature` and `kid`. Wraps the decide request like
- * `SignUpRequest`. There is no automatic retry.
+ * `SignUpRequest`. The SDK doesn't retry; OkHttp's single retry of a `503` with
+ * `Retry-After: 0` still applies, as for every request.
  */
 internal class ConsentApprovalRequest(
     private val decideRequest: Request<ConsentDecision, MyAccountException>,

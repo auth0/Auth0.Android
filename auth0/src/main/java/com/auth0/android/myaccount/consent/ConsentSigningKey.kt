@@ -197,7 +197,7 @@ public class ConsentSigningKey internal constructor(
          */
         @JvmStatic
         @Throws(ConsentSigningException::class)
-        public fun load(label: String): ConsentSigningKey? {
+        public fun load(label: String): ConsentSigningKey? = synchronized(LOCK) {
             val registry = ConsentKeyRegistry.from()
             val keyStore = defaultKeyStore
             val alias = aliasFor(label)
@@ -206,7 +206,7 @@ public class ConsentSigningKey internal constructor(
             }
             val protection = registry.protection(label) ?: return null
             val publicKey = keyStore.publicKey(alias) ?: return null
-            return ConsentSigningKey(
+            ConsentSigningKey(
                 label,
                 protection,
                 keyStore.isHardwareBacked(alias),

@@ -1083,7 +1083,9 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * Local failures (e.g. the user cancelled the prompt) are reported as a [MyAccountException]
      * whose [MyAccountException.consentSigningError] is set; no request is sent in that case.
      * Consents without `authorization_details` fail with [ConsentSigningException.NOT_A_RICH_CONSENT]:
-     * approve them with the unsigned [approveConsent] instead. There is no automatic retry.
+     * approve them with the unsigned [approveConsent] instead. The SDK doesn't retry
+     * automatically (OkHttp's standard single retry of a `503` with `Retry-After: 0` still
+     * applies, as for every request).
      *
      * ## Availability
      *
