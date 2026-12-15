@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -186,12 +187,26 @@ class CustomTabsController extends CustomTabsServiceConnection {
             }
             return;
         }
-        String scheme = Uri.parse(redirectUri).getScheme();
+        Uri redirect = Uri.parse(redirectUri);
+        String scheme = redirect.getScheme();
         if (scheme == null) {
             Log.e(TAG, "Could not determine scheme from redirect URI: " + redirectUri + ". This is likely a configuration error.");
             if (failureCallback != null) {
                 AuthenticationException e = new AuthenticationException(
                         "a0.invalid_authorize_url", "Could not determine scheme from redirect URI: " + redirectUri);
+                threadSwitcher.mainThread(() -> failureCallback.apply(e));
+            }
+            return;
+        }
+        // HTTPS (App Links) redirects must be passed to the browser as host + path; the
+        // scheme-only overload is for custom schemes and makes the browser ignore an https callback.
+        boolean isHttpsRedirect = "https".equalsIgnoreCase(scheme);
+        String host = redirect.getHost();
+        if (isHttpsRedirect && TextUtils.isEmpty(host)) {
+            Log.e(TAG, "Could not determine host from redirect URI: " + redirectUri + ". This is likely a configuration error.");
+            if (failureCallback != null) {
+                AuthenticationException e = new AuthenticationException(
+                        "a0.invalid_authorize_url", "Could not determine host from redirect URI: " + redirectUri);
                 threadSwitcher.mainThread(() -> failureCallback.apply(e));
             }
             return;
@@ -211,7 +226,12 @@ class CustomTabsController extends CustomTabsServiceConnection {
             builder.setSession(authSession);
         }
         AuthTabIntent authTabIntent = builder.build();
-        threadSwitcher.mainThread(() -> authTabIntent.launch(authTabLauncher, uri, scheme));
+        if (isHttpsRedirect) {
+            String path = TextUtils.isEmpty(redirect.getPath()) ? "/" : redirect.getPath();
+            threadSwitcher.mainThread(() -> authTabIntent.launch(authTabLauncher, uri, host, path));
+        } else {
+            threadSwitcher.mainThread(() -> authTabIntent.launch(authTabLauncher, uri, scheme));
+        }
     }
 
     private void launchAsDefault(Context context, Uri uri) {

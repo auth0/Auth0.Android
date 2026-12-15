@@ -33,6 +33,7 @@ import android.graphics.Color;
 import android.net.Uri;
 
 import androidx.annotation.NonNull;
+import androidx.browser.auth.AuthTabIntent;
 import androidx.browser.customtabs.CustomTabsCallback;
 import androidx.browser.customtabs.CustomTabsClient;
 import androidx.browser.customtabs.CustomTabsIntent;
@@ -553,7 +554,106 @@ public class CustomTabsControllerTest {
         verify(mockAuthTabLauncher, never()).launch(any(Intent.class));
     }
 
+    @Test
+    public void shouldLaunchAuthTabWithHttpsHostAndPathForHttpsRedirectUri() {
+        Intent intent = launchAuthTabAndCaptureIntent(
+                "https://example.auth0.com/authorize?redirect_uri=https%3A%2F%2Fexample.auth0.com%2Fandroid%2Fcom.example%2Fcallback");
+
+        assertThat(intent.getStringExtra(AuthTabIntent.EXTRA_HTTPS_REDIRECT_HOST), is("example.auth0.com"));
+        assertThat(intent.getStringExtra(AuthTabIntent.EXTRA_HTTPS_REDIRECT_PATH), is("/android/com.example/callback"));
+        assertThat(intent.hasExtra(AuthTabIntent.EXTRA_REDIRECT_SCHEME), is(false));
+    }
+
+    @Test
+    public void shouldLaunchAuthTabWithHttpsHostAndPathForHttpsReturnTo() {
+        Intent intent = launchAuthTabAndCaptureIntent(
+                "https://example.auth0.com/v2/logout?returnTo=https%3A%2F%2Fexample.auth0.com%2Fandroid%2Fcom.example%2Fcallback");
+
+        assertThat(intent.getStringExtra(AuthTabIntent.EXTRA_HTTPS_REDIRECT_HOST), is("example.auth0.com"));
+        assertThat(intent.getStringExtra(AuthTabIntent.EXTRA_HTTPS_REDIRECT_PATH), is("/android/com.example/callback"));
+        assertThat(intent.hasExtra(AuthTabIntent.EXTRA_REDIRECT_SCHEME), is(false));
+    }
+
+    @Test
+    public void shouldTreatUppercaseHttpsSchemeAsHttpsRedirect() {
+        Intent intent = launchAuthTabAndCaptureIntent(
+                "https://example.auth0.com/authorize?redirect_uri=HTTPS%3A%2F%2Fexample.auth0.com%2Fcallback");
+
+        assertThat(intent.getStringExtra(AuthTabIntent.EXTRA_HTTPS_REDIRECT_HOST), is("example.auth0.com"));
+        assertThat(intent.getStringExtra(AuthTabIntent.EXTRA_HTTPS_REDIRECT_PATH), is("/callback"));
+        assertThat(intent.hasExtra(AuthTabIntent.EXTRA_REDIRECT_SCHEME), is(false));
+    }
+
+    @Test
+    public void shouldDefaultToRootPathWhenHttpsRedirectHasNoPath() {
+        Intent intent = launchAuthTabAndCaptureIntent(
+                "https://example.auth0.com/v2/logout?returnTo=https%3A%2F%2Fmyapp.example.com");
+
+        assertThat(intent.getStringExtra(AuthTabIntent.EXTRA_HTTPS_REDIRECT_HOST), is("myapp.example.com"));
+        assertThat(intent.getStringExtra(AuthTabIntent.EXTRA_HTTPS_REDIRECT_PATH), is("/"));
+    }
+
+    @Test
+    public void shouldLaunchAuthTabWithSchemeForCustomSchemeRedirectUri() {
+        Intent intent = launchAuthTabAndCaptureIntent(AUTH_URL_WITH_REDIRECT);
+
+        assertThat(intent.getStringExtra(AuthTabIntent.EXTRA_REDIRECT_SCHEME), is("myapp"));
+        assertThat(intent.hasExtra(AuthTabIntent.EXTRA_HTTPS_REDIRECT_HOST), is(false));
+        assertThat(intent.hasExtra(AuthTabIntent.EXTRA_HTTPS_REDIRECT_PATH), is(false));
+    }
+
+    @Test
+    public void shouldReturnErrorWhenHttpsRedirectUriHasNoHost() {
+        customTabsClientMock = Mockito.mockStatic(CustomTabsClient.class);
+        customTabsClientMock.when(() ->
+                CustomTabsClient.isAuthTabSupported(any(), eq(DEFAULT_BROWSER_PACKAGE))
+        ).thenReturn(true);
+
+        @SuppressWarnings("unchecked")
+        ActivityResultLauncher<Intent> mockAuthTabLauncher = mock(ActivityResultLauncher.class);
+        CustomTabsController authTabController = newAuthTabController(mockAuthTabLauncher);
+
+        Uri authorizeUri = Uri.parse("https://example.auth0.com/authorize?redirect_uri=https%3A%2F%2F%2Fcallback");
+        AtomicReference<AuthenticationException> capturedException = new AtomicReference<>();
+        authTabController.launchUri(authorizeUri, false, mockThreadSwitcher, capturedException::set);
+
+        verify(mockThreadSwitcher, timeout(MAX_TEST_WAIT_TIME_MS)).mainThread(any());
+        assertThat(capturedException.get(), is(notNullValue()));
+        assertThat(capturedException.get().getCode(), is("a0.invalid_authorize_url"));
+        assertThat(capturedException.get().getDescription(), is("Could not determine host from redirect URI: https:///callback"));
+        verify(context, never()).startActivity(any(Intent.class));
+        verify(mockAuthTabLauncher, never()).launch(any(Intent.class));
+    }
+
     //Helper Methods
+
+    private CustomTabsController newAuthTabController(ActivityResultLauncher<Intent> authTabLauncher) {
+        BrowserPicker browserPicker = mock(BrowserPicker.class);
+        when(browserPicker.getBestBrowserPackage(context.getPackageManager())).thenReturn(DEFAULT_BROWSER_PACKAGE);
+        CustomTabsOptions ctOptions = CustomTabsOptions.newBuilder()
+                .withBrowserPicker(browserPicker)
+                .withAuthTab()
+                .build();
+        return new CustomTabsController(context, ctOptions, twaLauncher, authTabLauncher);
+    }
+
+    private Intent launchAuthTabAndCaptureIntent(String url) {
+        customTabsClientMock = Mockito.mockStatic(CustomTabsClient.class);
+        customTabsClientMock.when(() ->
+                CustomTabsClient.isAuthTabSupported(any(), eq(DEFAULT_BROWSER_PACKAGE))
+        ).thenReturn(true);
+
+        @SuppressWarnings("unchecked")
+        ActivityResultLauncher<Intent> mockAuthTabLauncher = mock(ActivityResultLauncher.class);
+        CustomTabsController authTabController = newAuthTabController(mockAuthTabLauncher);
+
+        authTabController.launchUri(Uri.parse(url), false, mockThreadSwitcher, null);
+
+        ArgumentCaptor<Intent> captor = ArgumentCaptor.forClass(Intent.class);
+        verify(mockAuthTabLauncher, timeout(MAX_TEST_WAIT_TIME_MS)).launch(captor.capture());
+        verify(context, never()).startActivity(any(Intent.class));
+        return captor.getValue();
+    }
 
     @SuppressWarnings("WrongConstant")
     private void bindService(CustomTabsController controller, boolean willSucceed) {
