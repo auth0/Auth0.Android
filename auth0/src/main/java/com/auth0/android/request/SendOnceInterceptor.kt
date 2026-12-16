@@ -66,8 +66,14 @@ internal class SendOnceInterceptor : Interceptor {
     private class NonRetryableException(override val cause: IOException) : ProtocolException()
 
     private companion object {
-        // OkHttp resends a request without a body after a 408. [Network] hides that status from it,
-        // and the outer interceptor puts it back.
+        /**
+         * OkHttp resends a request without a body after a 408, with the same proof. To stop that,
+         * [Network] hides the 408 from OkHttp and [SendOnceInterceptor] restores it before the
+         * response leaves the client. This needs [Network] added as a network interceptor and
+         * [SendOnceInterceptor] as the last application interceptor, as [DefaultClient] does: an
+         * interceptor between the two would see this code instead of the 408.
+         * Covered by `DefaultClientTest.shouldNotResendDPoPGetRequestOnRequestTimeout`.
+         */
         private const val HIDDEN_CLIENT_TIMEOUT = 1408
 
         private fun isDPoPRequest(request: Request): Boolean =
