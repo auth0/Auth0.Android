@@ -17,7 +17,7 @@ internal class AuthTabResultHandler(
             AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> onFailure(
                 AuthenticationException(
                     "a0.auth_tab_verification_failed",
-                    "Auth Tab redirect URI scheme verification failed."
+                    "Auth Tab redirect verification failed. For an https redirect, check that your domain's assetlinks.json matches this app."
                 )
             )
             else -> onCancel()
