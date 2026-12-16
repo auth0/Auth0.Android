@@ -32,6 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
+import java.net.ConnectException
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.ProtocolException
@@ -363,6 +364,23 @@ public class DefaultClientTest {
         }
         assertThat(exception, not(instanceOf(ProtocolException::class.java)))
         assertThat(mockServer.requestCount, equalTo(2))
+    }
+
+    @Test
+    public fun shouldKeepFirstAddressFailureWhenDPoPGetRequestFails() {
+        mockServer.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        enqueueMockResponse(STATUS_SUCCESS, JSON_OK)
+
+        val exception = Assert.assertThrows(IOException::class.java) {
+            executeRequest(
+                HttpMethod.GET,
+                createDefaultClientForTest(mapOf(), dnsWithUnusedFirstAddress()),
+                requestHeaders = mutableMapOf("DPoP" to "proof")
+            )
+        }
+        assertThat(exception, not(instanceOf(ProtocolException::class.java)))
+        assertThat(exception.suppressed.single(), instanceOf(ConnectException::class.java))
+        assertThat(mockServer.requestCount, equalTo(1))
     }
 
     @Test

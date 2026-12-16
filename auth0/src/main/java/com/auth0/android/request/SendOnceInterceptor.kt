@@ -32,7 +32,7 @@ internal class SendOnceInterceptor : Interceptor {
         val response = try {
             chain.proceed(request)
         } catch (e: NonRetryableException) {
-            throw e.cause
+            throw e.cause.apply { e.suppressed.forEach(::addSuppressed) }
         }
         if (response.code != HIDDEN_CLIENT_TIMEOUT) {
             return response
