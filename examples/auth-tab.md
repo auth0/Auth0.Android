@@ -54,41 +54,13 @@ WebAuthProvider.logout(account)
 
 ### Using an HTTPS (App Links) redirect
 
-Set the scheme to `https` to receive the callback through a verified Android App Link. The SDK passes the redirect host and path to the browser, which completes the Auth Tab only after it verifies that your app owns the domain.
-
-```kotlin
-WebAuthProvider.login(account)
-    .withScheme("https")
-    .withAuthTab()
-    .start(this, callback)
-```
-
-<details>
-<summary>Using async/await</summary>
-
-```kotlin
-WebAuthProvider.login(account)
-    .withScheme("https")
-    .withAuthTab()
-    .await(this)
-```
-</details>
-
-<details>
-  <summary>Using Java</summary>
-
-```java
-WebAuthProvider.login(account)
-    .withScheme("https")
-    .withAuthTab()
-    .start(this, callback);
-```
-</details>
+`https` is the default scheme, so the `withAuthTab()` samples above already receive the callback through an Android App Link. You don't need to call `withScheme()`; use it only to switch to a custom scheme. For an HTTPS redirect, the SDK passes the redirect host and path to the browser, which completes the Auth Tab only after it verifies that your app owns the domain.
 
 For this to work:
 
 - Add `https://{YOUR_DOMAIN}/android/{YOUR_APP_PACKAGE_NAME}/callback` to the **Allowed Callback URLs** (and **Allowed Logout URLs** for logout) of your application in the Auth0 Dashboard.
 - Configure the app package name and SHA-256 certificate fingerprint under **Advanced Settings > Device Settings** so that Auth0 serves a matching `/.well-known/assetlinks.json`.
+- Keep the `auth0Scheme` manifest placeholder set to `https`. It only registers the intent filter; the SDK builds the redirect URI from the scheme set on the builder.
 
 If the browser can't verify the domain, the login or logout fails with an `AuthenticationException` whose code is `a0.auth_tab_verification_failed`.
 
