@@ -1,11 +1,10 @@
 package com.auth0.android.request
 
 import androidx.annotation.VisibleForTesting
-import com.auth0.android.dpop.DPoPUtil
 import com.auth0.android.request.internal.GsonProvider
 import com.google.gson.Gson
 import okhttp3.Call
-import okhttp3.Headers
+import okhttp3.Dns
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -70,6 +69,7 @@ public class DefaultClient private constructor(
         private var gson: Gson = GsonProvider.gson
         private var sslSocketFactory: SSLSocketFactory? = null
         private var trustManager: X509TrustManager? = null
+        private var dns: Dns? = null
 
         /**
          * Sets the connection timeout, in seconds. Default is 10 seconds.
@@ -127,6 +127,9 @@ public class DefaultClient private constructor(
             this.trustManager = trustManager
         }
 
+        @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+        internal fun dns(dns: Dns): Builder = apply { this.dns = dns }
+
         /**
          * Builds a new [DefaultClient] instance with the configured options.
          */
@@ -155,6 +158,7 @@ public class DefaultClient private constructor(
             if (ssl != null && tm != null) {
                 okBuilder.sslSocketFactory(ssl, tm)
             }
+            dns?.let { okBuilder.dns(it) }
 
             return DefaultClient(defaultHeaders, gson, okBuilder)
         }
@@ -203,12 +207,6 @@ public class DefaultClient private constructor(
     @get:VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal val okHttpClient: OkHttpClient
 
-    // Using another client to prevent OkHttp from retrying network calls especially when using DPoP with replay protection mechanism.
-    // https://auth0team.atlassian.net/browse/ESD-56048.
-    // TODO: This should be replaced with the chain.retryOnConnectionFailure() API when we update to OkHttp 5+
-    @get:VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal val nonRetryableOkHttpClient: OkHttpClient
-
     @Throws(IllegalArgumentException::class, IOException::class)
     override fun load(url: String, options: RequestOptions): ServerResponse {
         val response = prepareCall(url.toHttpUrl(), options).execute()
@@ -244,33 +242,13 @@ public class DefaultClient private constructor(
             .headers(headers)
             .build()
 
-        // Use non-retryable client for DPoP requests
-        val client = if (shouldUseNonRetryableClient(headers)) {
-            nonRetryableOkHttpClient
-        } else {
-            okHttpClient
-        }
-
-        return client.newCall(request)
-    }
-
-    /**
-     * Determines if the request should use the non-retryable OkHttpClient.
-     * Returns true for:
-     * 1. Requests with DPoP header
-     */
-    private fun shouldUseNonRetryableClient(
-        headers: Headers
-    ): Boolean {
-        return headers[DPoPUtil.DPOP_HEADER] != null
+        return okHttpClient.newCall(request)
     }
 
     init {
-        okHttpClient = okHttpClientBuilder.build()
-
-        // Non-retryable client for DPoP requests — inherits all configuration
-        nonRetryableOkHttpClient = okHttpClient.newBuilder()
-            .retryOnConnectionFailure(false)
+        okHttpClient = okHttpClientBuilder
+            .addInterceptor(SendOnceInterceptor())
+            .addNetworkInterceptor(SendOnceInterceptor.Network())
             .build()
     }
 
