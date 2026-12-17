@@ -179,6 +179,59 @@ public class BiometricAuthenticatorTest {
         verify(prompt, never()).cancelAuthentication()
     }
 
+    private fun visibleActivity(): FragmentActivity {
+        val fragmentManager = mock<androidx.fragment.app.FragmentManager>()
+        whenever(fragmentManager.isStateSaved).thenReturn(false)
+        return mock<FragmentActivity>().also { whenever(it.supportFragmentManager).thenReturn(fragmentManager) }
+    }
+
+    private fun authenticatorFor(host: FragmentActivity) =
+        BiometricAuthenticator(host, biometricManager) { _, callback ->
+            promptCallback = callback
+            mock()
+        }
+
+    @Test
+    public fun `an exclusive prompt is refused while another prompt is open on the activity`() {
+        val host = visibleActivity()
+        authenticatorFor(host).authenticate(promptInfo(), null) { results.add(it) }
+        val first = promptCallback!!
+
+        var created = 0
+        val second = BiometricAuthenticator(host, biometricManager) { _, _ -> created++; mock() }
+        assertThat(second.authenticateExclusive(promptInfo(), null) {}, Matchers.`is`(false))
+        assertThat(created, Matchers.`is`(0)) // no prompt was created, so the first keeps its callback
+
+        first.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+        assertThat(second.authenticateExclusive(promptInfo(), null) {}, Matchers.`is`(true))
+        promptCallback!!.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+    }
+
+    @Test
+    public fun `non-exclusive prompts keep today's behaviour`() {
+        val host = visibleActivity()
+        authenticatorFor(host).authenticate(promptInfo(), null) { results.add(it) }
+        val first = promptCallback!!
+
+        var created = 0
+        BiometricAuthenticator(host, biometricManager) { _, callback -> created++; promptCallback = callback; mock() }
+            .authenticate(promptInfo(), null) { results.add(it) }
+
+        assertThat(created, Matchers.`is`(1)) // SecureCredentialsManager callers are never refused
+        promptCallback!!.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+        first.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+    }
+
+    @Test
+    public fun `prompts on an activity whose state is saved are not tracked`() {
+        val fragmentManager = mock<androidx.fragment.app.FragmentManager>()
+        whenever(fragmentManager.isStateSaved).thenReturn(true)
+        val host = mock<FragmentActivity>().also { whenever(it.supportFragmentManager).thenReturn(fragmentManager) }
+        authenticatorFor(host).authenticate(promptInfo(), null) { } // AndroidX shows nothing and never calls back
+
+        assertThat(authenticatorFor(host).authenticateExclusive(promptInfo(), null) {}, Matchers.`is`(true))
+    }
+
     // promptInfo
 
     @Test

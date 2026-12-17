@@ -450,6 +450,29 @@ public class ConsentApprovalRequestTest {
         assertThat(ran, Matchers.`is`(listOf("main")))
     }
 
+    /** A signer that clears its buffer once the callback returns. */
+    private class ReusingSource : ConsentSignatureSource() {
+        override val requiresPrompt = false
+        override fun prepare() = "csk_1"
+        override fun sign(input: ByteArray, callback: Callback<ByteArray, ConsentSigningException>) {
+            val buffer = ByteArray(64) { 7 }
+            callback.onSuccess(buffer)
+            buffer.fill(0)
+        }
+    }
+
+    private fun signatureBytes(jws: String) = ConsentFixtures.base64UrlDecode(jws.split(".")[2])
+
+    @Test
+    public fun `await and execute keep the signature even if the signer reuses its buffer`(): Unit = runTest {
+        val awaitable = AwaitableRequest(decision)
+        ConsentApprovalRequest(awaitable, ConsentFixtures.consent(), ReusingSource()).await()
+        assertThat(signatureBytes(awaitable.parameters["signature"] as String).all { it == 7.toByte() }, Matchers.`is`(true))
+
+        ConsentApprovalRequest(decideRequest, ConsentFixtures.consent(), ReusingSource()).execute()
+        assertThat(signatureBytes(capturedJws()).all { it == 7.toByte() }, Matchers.`is`(true))
+    }
+
     @Test
     public fun `validators are forwarded to the decide request`() {
         val validator = mock<RequestValidator>()

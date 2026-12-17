@@ -7,7 +7,9 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators
 import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
+import java.util.WeakHashMap
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Shared biometric handling: API-level rules, availability checks and the [BiometricPrompt].
@@ -63,22 +65,61 @@ internal class BiometricAuthenticator(
         cryptoObject: BiometricPrompt.CryptoObject?,
         callback: BiometricResultCallback
     ) {
+        start(promptInfo, cryptoObject, callback, exclusive = false)
+    }
+
+    /**
+     * Like [authenticate], but only if no prompt from this class is open on the activity. Returns
+     * `false` without creating a prompt otherwise: AndroidX keeps one callback per activity, so a
+     * second prompt would take over the first one's result.
+     */
+    fun authenticateExclusive(
+        promptInfo: BiometricPrompt.PromptInfo,
+        cryptoObject: BiometricPrompt.CryptoObject?,
+        onResult: (BiometricResult) -> Unit
+    ): Boolean = start(promptInfo, cryptoObject, object : BiometricResultCallback() {
+        override fun onResult(result: BiometricResult) = onResult(result)
+    }, exclusive = true)
+
+    private fun start(
+        promptInfo: BiometricPrompt.PromptInfo,
+        cryptoObject: BiometricPrompt.CryptoObject?,
+        callback: BiometricResultCallback,
+        exclusive: Boolean
+    ): Boolean {
+        // AndroidX shows nothing (and never calls back) once the activity's state is saved, so
+        // only track prompts that can actually show.
+        val tracked = activity.supportFragmentManager?.isStateSaved == false
+        if (tracked && !acquire(activity, exclusive)) {
+            return false
+        }
+        val released = AtomicBoolean(false)
+        val release = {
+            if (tracked && released.compareAndSet(false, true)) release(activity)
+        }
         // Drop the prompt (and with it the activity) once the final result arrives.
         val releasing = object : BiometricResultCallback() {
             override fun onResult(result: BiometricResult) {
                 this@BiometricAuthenticator.prompt = null
+                release()
                 callback.onResult(result)
             }
 
             override fun onAuthenticationFailed() = callback.onAuthenticationFailed()
         }
-        val prompt = promptFactory(activity, releasing)
-        this.prompt = prompt
-        if (cryptoObject == null) {
-            prompt.authenticate(promptInfo)
-        } else {
-            prompt.authenticate(promptInfo, cryptoObject)
+        try {
+            val prompt = promptFactory(activity, releasing)
+            this.prompt = prompt
+            if (cryptoObject == null) {
+                prompt.authenticate(promptInfo)
+            } else {
+                prompt.authenticate(promptInfo, cryptoObject)
+            }
+        } catch (e: RuntimeException) {
+            release()
+            throw e
         }
+        return true
     }
 
     /** Same as the [BiometricResultCallback] variant, with a function instead. */
@@ -98,6 +139,24 @@ internal class BiometricAuthenticator(
     }
 
     companion object {
+        /** Open prompts per activity. Weak keys, so a destroyed activity is never kept. */
+        private val openPrompts = WeakHashMap<FragmentActivity, Int>()
+
+        private fun acquire(activity: FragmentActivity, exclusive: Boolean): Boolean =
+            synchronized(openPrompts) {
+                val open = openPrompts[activity] ?: 0
+                if (exclusive && open > 0) return false
+                openPrompts[activity] = open + 1
+                true
+            }
+
+        private fun release(activity: FragmentActivity) {
+            synchronized(openPrompts) {
+                val open = (openPrompts[activity] ?: 1) - 1
+                if (open <= 0) openPrompts.remove(activity) else openPrompts[activity] = open
+            }
+        }
+
         /**
          * Builds the prompt text. The negative button is only set when the device credential isn't
          * allowed, because the system provides the button otherwise.

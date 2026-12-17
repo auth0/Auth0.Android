@@ -18,8 +18,8 @@ import kotlin.coroutines.resumeWithException
 /**
  * Signed approval: local checks → payload → signature (with a prompt if the key needs one) →
  * `POST /consents/{id}/decide` with `signature` and `kid`. Wraps the decide request like
- * `SignUpRequest`. The SDK doesn't retry; OkHttp's single retry of a `503` with
- * `Retry-After: 0` still applies, as for every request.
+ * `SignUpRequest`. The SDK doesn't retry a decision itself; the transport's DPoP nonce retry
+ * and OkHttp's single `503` / `Retry-After: 0` retry still apply, as for every request.
  */
 internal class ConsentApprovalRequest(
     private val decideRequest: Request<ConsentDecision, MyAccountException>,
@@ -74,7 +74,8 @@ internal class ConsentApprovalRequest(
                 if (!continuation.isActive) return@onSigningThread
                 source.sign(prepared.input, FirstResultOnly(object : Callback<ByteArray, ConsentSigningException> {
                     override fun onSuccess(result: ByteArray) {
-                        continuation.resume(result)
+                        // Copied: an app signer may reuse its buffer after calling back.
+                        continuation.resume(result.copyOf())
                     }
 
                     override fun onFailure(error: ConsentSigningException) {
@@ -102,7 +103,7 @@ internal class ConsentApprovalRequest(
             var signingError: ConsentSigningException? = null
             source.sign(prepared.input, FirstResultOnly(object : Callback<ByteArray, ConsentSigningException> {
                 override fun onSuccess(result: ByteArray) {
-                    rawSignature = result
+                    rawSignature = result.copyOf()
                 }
 
                 override fun onFailure(error: ConsentSigningException) {

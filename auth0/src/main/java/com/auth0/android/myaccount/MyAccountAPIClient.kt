@@ -1081,9 +1081,11 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * Local failures (e.g. the user cancelled the prompt) are reported as a [MyAccountException]
      * whose [MyAccountException.consentSigningError] is set; no request is sent in that case.
      * Consents without `authorization_details` fail with [ConsentSigningException.NOT_A_RICH_CONSENT]:
-     * approve them with the unsigned [approveConsent] instead. The SDK doesn't retry
-     * automatically (OkHttp's standard single retry of a `503` with `Retry-After: 0` still
-     * applies, as for every request).
+     * approve them with the unsigned [approveConsent] instead. The SDK doesn't retry a decision
+     * on its own, with two transport-level exceptions that apply to every request: with DPoP, one
+     * retry with a fresh proof when the server asks for a nonce, and OkHttp's single retry of a
+     * `503` with `Retry-After: 0`. A second approval started while a prompt is open on the same
+     * activity fails with [ConsentSigningException.PROMPT_IN_PROGRESS].
      *
      * ## Scopes Required
      * `create:me:consents`
@@ -1241,9 +1243,11 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      *   which is safe. Retry with the same key.
      * - 422: the user already has the maximum number of keys (8). List them with
      *   [getConsentSigningKeys], delete an unused one with [deleteConsentSigningKey], then retry.
-     * - Timeout: the server may have created the key anyway. Retry with the same key, then, from
-     *   [getConsentSigningKeys], delete keys with the same `device_identifier` whose `kid` is not
-     *   the key's [ConsentSigningKey.kid]. Never delete the key's own `kid`.
+     * - Timeout: the server may have created the key anyway. Retry with the same key. An extra key
+     *   left by the timed-out attempt does no harm beyond counting towards the limit, but it
+     *   can't be told apart from other keys (`device_identifier` is only a label), so don't delete
+     *   keys automatically: let the user review [getConsentSigningKeys] and remove ones they don't
+     *   recognise.
      * - [ConsentSigningException.KEY_ALREADY_REGISTERED]: nothing to do, the key is registered.
      * - [ConsentSigningException.REGISTRATION_IN_PROGRESS]: another registration of this key is
      *   still running. Wait for its result instead of registering again.

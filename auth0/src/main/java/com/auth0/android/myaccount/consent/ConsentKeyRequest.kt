@@ -1,5 +1,6 @@
 package com.auth0.android.myaccount.consent
 
+import com.auth0.android.Auth0Exception
 import com.auth0.android.callback.Callback
 import com.auth0.android.myaccount.MyAccountException
 import com.auth0.android.request.Request
@@ -30,8 +31,10 @@ internal class ConsentKeyRequest<T>(
         threadSwitcher.backgroundThread {
             val result = try {
                 execute()
-            } catch (e: MyAccountException) {
-                threadSwitcher.mainThread { callback.onFailure(e) }
+            } catch (e: Auth0Exception) {
+                // Like BaseRequest.start: a validator may throw any Auth0Exception.
+                val error = e as? MyAccountException ?: MyAccountException(e.message ?: "The request failed", e)
+                threadSwitcher.mainThread { callback.onFailure(error) }
                 return@backgroundThread
             }
             threadSwitcher.mainThread { callback.onSuccess(result) }

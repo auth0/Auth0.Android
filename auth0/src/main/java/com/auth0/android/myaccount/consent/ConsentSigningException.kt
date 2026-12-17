@@ -36,6 +36,7 @@ public class ConsentSigningException internal constructor(
         NO_ACTIVITY,
         SDK_NOT_INITIALIZED,
         PROMPT_REQUIRES_ASYNC,
+        PROMPT_IN_PROGRESS,
         SIGNING_FAILED
     }
 
@@ -149,6 +150,14 @@ public class ConsentSigningException internal constructor(
         public val PROMPT_REQUIRES_ASYNC: ConsentSigningException =
             ConsentSigningException(Code.PROMPT_REQUIRES_ASYNC)
 
+        /**
+         * Another authentication prompt is already open on this activity, e.g. from a second tap
+         * on Approve. Nothing was signed or sent: wait for the open prompt to finish.
+         */
+        @JvmField
+        public val PROMPT_IN_PROGRESS: ConsentSigningException =
+            ConsentSigningException(Code.PROMPT_IN_PROGRESS)
+
         /** A Keystore or signing operation failed. See [cause] for details. */
         @JvmField
         public val SIGNING_FAILED: ConsentSigningException =
@@ -172,6 +181,7 @@ public class ConsentSigningException internal constructor(
             Code.NO_ACTIVITY -> "The activity can't show the authentication prompt: it was destroyed or isn't in the foreground."
             Code.SDK_NOT_INITIALIZED -> "The SDK has no application context. Call Auth0.getInstance(context, ...) at app start."
             Code.PROMPT_REQUIRES_ASYNC -> "Signing needs user authentication or completes later, so it can't run from execute(). Use start() or await()."
+            Code.PROMPT_IN_PROGRESS -> "Another authentication prompt is already open on this activity."
             Code.SIGNING_FAILED -> "A Keystore or signing operation failed."
         }
     }

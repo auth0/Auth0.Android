@@ -56,7 +56,7 @@ internal class ConsentPromptSigner(
             options.negativeButtonText,
             authenticators
         )
-        authenticator.authenticate(promptInfo, BiometricPrompt.CryptoObject(signature)) { result ->
+        val started = authenticator.authenticateExclusive(promptInfo, BiometricPrompt.CryptoObject(signature)) { result ->
             when (result) {
                 is BiometricResult.Success -> {
                     val authorized = result.cryptoObject?.signature ?: signature
@@ -65,6 +65,12 @@ internal class ConsentPromptSigner(
 
                 is BiometricResult.Error -> callback.onFailure(mapError(result.errorCode))
             }
+        }
+        if (!started) {
+            // Another prompt is open on this activity: showing a second one would let AndroidX
+            // deliver the user's authentication to the wrong request.
+            callback.onFailure(ConsentSigningException.PROMPT_IN_PROGRESS)
+            return {}
         }
         return { authenticator.cancel() }
     }

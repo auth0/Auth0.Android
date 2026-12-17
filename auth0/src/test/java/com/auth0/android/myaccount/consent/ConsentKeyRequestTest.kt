@@ -82,6 +82,21 @@ public class ConsentKeyRequestTest {
     }
 
     @Test
+    public fun `start reports a validator's plain Auth0Exception through onFailure`() {
+        whenever(inner.execute()).thenThrow(com.auth0.android.Auth0Exception("Rejected by validator"))
+        val callback = com.auth0.android.util.MockMyAccountCallback<String>()
+
+        val sync = object : com.auth0.android.request.internal.ThreadSwitcher {
+            override fun mainThread(runnable: Runnable) = runnable.run()
+            override fun backgroundThread(runnable: Runnable) = runnable.run()
+        }
+        ConsentKeyRequest(inner, before = {}, after = {}, threadSwitcher = sync).start(callback)
+
+        assertThat(callback.getError()!!.message, Matchers.`is`("Rejected by validator"))
+        assertThat(callback.getPayload(), Matchers.nullValue())
+    }
+
+    @Test
     public fun `validators are forwarded to the wrapped request`() {
         val validator = mock<RequestValidator>()
         val request = request()

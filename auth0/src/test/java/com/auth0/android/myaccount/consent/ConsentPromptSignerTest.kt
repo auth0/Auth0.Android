@@ -244,6 +244,31 @@ public class ConsentPromptSignerTest {
     }
 
     @Test
+    public fun `a second prompt on the same activity fails with PROMPT_IN_PROGRESS without creating it`() {
+        val fragmentManager = mock<androidx.fragment.app.FragmentManager>()
+        whenever(fragmentManager.isStateSaved).thenReturn(false)
+        val host = mock<FragmentActivity>().also { whenever(it.supportFragmentManager).thenReturn(fragmentManager) }
+        var created = 0
+        val tracking = ConsentPromptSigner(authenticatorFactory = { h ->
+            BiometricAuthenticator(h, biometricManager) { _, callback ->
+                created++
+                promptCallback = callback
+                prompt
+            }
+        })
+        val first = Result()
+        tracking.sign(host, ConsentSigningProtection.BIOMETRIC, ConsentPromptOptions(), signature, INPUT, first)
+        val second = Result()
+
+        tracking.sign(host, ConsentSigningProtection.BIOMETRIC, ConsentPromptOptions(), signature, INPUT, second)
+
+        assertThat(second.error, Matchers.`is`(ConsentSigningException.PROMPT_IN_PROGRESS))
+        assertThat(created, Matchers.`is`(1))
+        promptCallback!!.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+        assertThat(first.error, Matchers.`is`(ConsentSigningException.USER_CANCELLED)) // the first still gets its result
+    }
+
+    @Test
     public fun `blank prompt text is rejected when the options are created`() {
         assertThrows(IllegalArgumentException::class.java) { ConsentPromptOptions(title = " ") }
         assertThrows(IllegalArgumentException::class.java) { ConsentPromptOptions(negativeButtonText = "") }

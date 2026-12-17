@@ -956,8 +956,8 @@ Keys survive logout: a key identifies the device, not the session, and it's regi
 | `register` while another registration of the same key is running | `REGISTRATION_IN_PROGRESS` | Wait for the first call's result; don't register again |
 | `register` fails (network, 400, 401/403, 429) | `MyAccountException` | The key stays unregistered (`kid == null`), which is safe. Retry `register` with the same key |
 | `register` fails with 422 | `MyAccountException` (422) | The user has 8 keys. List them with `getConsentSigningKeys()`, delete an unused one with `deleteConsentSigningKey(kid)`, then retry |
-| `register` timed out, but Auth0 may have created the key | `MyAccountException` (network) | Retry with the same key. Then, from `getConsentSigningKeys()`, delete keys with the same `deviceIdentifier` whose `kid` differs from `key.kid`. Never delete `key.kid` itself |
-| A new biometric was enrolled | `KEY_INVALIDATED` | `key.kid?.let { deleteConsentSigningKey(it) }`, then `generate` and `register` a new key |
+| `register` timed out, but Auth0 may have created the key | `MyAccountException` (network) | Retry with the same key. An extra key left by the timed-out attempt does no harm beyond counting towards the 8-key limit. It can't be told apart from other keys (`deviceIdentifier` is only a label), so don't delete keys automatically: show the user `getConsentSigningKeys()` and let them remove ones they don't recognise |
+| A new biometric was enrolled | `KEY_INVALIDATED` | `key.kid?.let { myAccountClient.deleteConsentSigningKey(it).await() }`, and once that succeeds, `generate` and `register` a new key |
 | Key API used before the SDK stored a context | `SDK_NOT_INITIALIZED` | Call `Auth0.getInstance(context, ...)` at app start |
 | Approve with a key that has no `kid` | `KEY_NOT_REGISTERED` | Register the key first |
 | Key registered for another user | `KEY_BELONGS_TO_ANOTHER_USER` | Generate and register a new key, with a different label, for this user |
@@ -1023,7 +1023,7 @@ Pass the `Consent` exactly as the SDK returned it. For consents started by a pus
 
 The SDK checks `expires_at` against the device clock before the prompt and again before sending, with 60 seconds of leeway for clock differences, and fails with `CONSENT_EXPIRED`. The server's clock decides: it answers `404` for a consent that has expired or no longer exists.
 
-Local failures (no request is sent) are reported as a `MyAccountException` whose `consentSigningError` is set, e.g. `USER_CANCELLED`, `LOCKED_OUT`, `KEY_INVALIDATED` (a new biometric was enrolled: delete and re-create the key), `KEY_NOT_REGISTERED`, `KEY_BELONGS_TO_ANOTHER_USER`, `CONSENT_EXPIRED`, or `NOT_A_RICH_CONSENT` (use the unsigned approval below). The SDK doesn't retry automatically. See [Handle errors](#handle-errors) for a full example.
+Local failures (no request is sent) are reported as a `MyAccountException` whose `consentSigningError` is set, e.g. `USER_CANCELLED`, `LOCKED_OUT`, `KEY_INVALIDATED` (a new biometric was enrolled: delete and re-create the key), `KEY_NOT_REGISTERED`, `KEY_BELONGS_TO_ANOTHER_USER`, `CONSENT_EXPIRED`, `PROMPT_IN_PROGRESS` (a prompt is already open, e.g. after a double tap), or `NOT_A_RICH_CONSENT` (use the unsigned approval below). The SDK doesn't retry a decision on its own; the only automatic retries are the transport-level ones that apply to every request (with DPoP, one retry with a fresh proof when the server asks for a nonce, and OkHttp's single retry of a `503` with `Retry-After: 0`). See [Handle errors](#handle-errors) for a full example.
 
 ```kotlin
 myAccountClient.approveConsent(
@@ -1350,6 +1350,7 @@ Suggested app behaviour per local error (`consentSigningError`). For local error
 | `HARDWARE_UNAVAILABLE` / `PROTECTION_UNSUPPORTED` | The device can't support this protection: choose another, or show an "unsupported device" message |
 | `NO_ACTIVITY` | The activity was stopped or destroyed: start the approval again while the screen is in the foreground |
 | `REGISTRATION_IN_PROGRESS` | Another registration of the key is running: wait for its result |
+| `PROMPT_IN_PROGRESS` | A prompt is already open (e.g. a second tap on Approve): ignore it and wait for the open prompt's result |
 | `PROMPT_REQUIRES_ASYNC` / `SIGNING_FAILED` | Generic "Couldn't approve, try again"; log the error code (`error.getCode()`, e.g. `a0.sdk.consent_signing.signing_failed`) |
 | `SDK_NOT_INITIALIZED` | Developer error: call `Auth0.getInstance(context, ...)` at app start |
 
