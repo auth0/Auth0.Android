@@ -258,6 +258,40 @@ public class ConsentSigningKeyTest {
         assertThat(ConsentSigningKey.load("k")!!.kid, Matchers.`is`("csk_new"))
     }
 
+    @Test
+    public fun `generate removes the new key when its public key can't be read`() {
+        keyStore.publicKeyReadable = false
+
+        val error = assertThrows(ConsentSigningException::class.java) {
+            ConsentSigningKey.generate("k", ConsentSigningProtection.NONE)
+        }
+
+        assertThat(error, Matchers.`is`(ConsentSigningException.SIGNING_FAILED))
+        assertThat(keyStore.keys.isEmpty(), Matchers.`is`(true))
+        keyStore.publicKeyReadable = true
+        ConsentSigningKey.generate("k", ConsentSigningProtection.NONE) // the label is usable again
+    }
+
+    @Test
+    public fun `only one registration of a key can be in progress`() {
+        val key = ConsentSigningKey.generate("k", ConsentSigningProtection.NONE)
+        key.beginRegistration()
+
+        assertThat(
+            assertThrows(ConsentSigningException::class.java) { key.beginRegistration() },
+            Matchers.`is`(ConsentSigningException.REGISTRATION_IN_PROGRESS)
+        )
+        key.endRegistration()
+        key.beginRegistration() // free again once the first one finished
+        key.endRegistration()
+
+        key.saveRegistration("csk_1", "auth0|123")
+        assertThat(
+            assertThrows(ConsentSigningException::class.java) { key.beginRegistration() },
+            Matchers.`is`(ConsentSigningException.KEY_ALREADY_REGISTERED)
+        )
+    }
+
     // Key generation errors
 
     @Test

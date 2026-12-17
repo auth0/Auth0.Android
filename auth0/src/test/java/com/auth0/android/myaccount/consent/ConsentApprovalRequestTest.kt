@@ -329,6 +329,7 @@ public class ConsentApprovalRequestTest {
 
             override fun backgroundThread(runnable: Runnable) = runnable.run()
         }
+        source.requiresPrompt = true // the prompt is posted to the main thread
         val request = ConsentApprovalRequest(decideRequest, ConsentFixtures.consent(), source, switcher)
 
         val job = async(start = CoroutineStart.UNDISPATCHED) { request.await() }
@@ -358,6 +359,95 @@ public class ConsentApprovalRequestTest {
 
         assertThat(error.consentSigningError, Matchers.`is`(ConsentSigningException.CONSENT_EXPIRED))
         verify(decideRequest, never()).execute()
+    }
+
+    /** A signer that calls back twice: a signature, then [second]. */
+    private class TwiceSource(private val second: (Callback<ByteArray, ConsentSigningException>) -> Unit) :
+        ConsentSignatureSource() {
+        override val requiresPrompt = false
+        override fun prepare() = "csk_1"
+        override fun sign(input: ByteArray, callback: Callback<ByteArray, ConsentSigningException>) {
+            callback.onSuccess(ByteArray(64) { 1 })
+            second(callback)
+        }
+    }
+
+    private val callsBackTwice = listOf<(Callback<ByteArray, ConsentSigningException>) -> Unit>(
+        { it.onSuccess(ByteArray(64) { 2 }) },
+        { it.onFailure(ConsentSigningException.USER_CANCELLED) }
+    )
+
+    @Test
+    public fun `start uses only the first result of a signer that calls back twice`() {
+        whenever(decideRequest.start(any())).doAnswer {
+            it.getArgument<Callback<ConsentDecision, MyAccountException>>(0).onSuccess(decision)
+        }
+        callsBackTwice.forEach { second ->
+            val callback = MockMyAccountCallback<ConsentDecision>()
+
+            ConsentApprovalRequest(decideRequest, ConsentFixtures.consent(), TwiceSource(second)).start(callback)
+
+            assertThat(callback.getPayload(), Matchers.`is`(decision))
+            assertThat(callback.getError(), Matchers.nullValue())
+        }
+        verify(decideRequest, org.mockito.kotlin.times(2)).start(any()) // once per request, not twice
+    }
+
+    @Test
+    public fun `await uses only the first result of a signer that calls back twice`(): Unit = runTest {
+        callsBackTwice.forEach { second ->
+            val awaitable = AwaitableRequest(decision)
+            val request = ConsentApprovalRequest(awaitable, ConsentFixtures.consent(), TwiceSource(second))
+
+            assertThat(request.await(), Matchers.`is`(decision)) // no "Already resumed" crash
+        }
+    }
+
+    @Test
+    public fun `execute uses only the first result of a signer that calls back twice`() {
+        callsBackTwice.forEach { second ->
+            val result = ConsentApprovalRequest(decideRequest, ConsentFixtures.consent(), TwiceSource(second)).execute()
+            assertThat(result, Matchers.`is`(decision))
+        }
+        verify(decideRequest, org.mockito.kotlin.times(2)).execute()
+    }
+
+    @Test
+    public fun `the local expiry check tolerates a minute of device clock difference`() {
+        val expiresAt = 1_800_000_000_000L
+        val consent = ConsentFixtures.consentWith(
+            """[{"type":"t"}]""",
+            expiresAt = java.time.Instant.ofEpochMilli(expiresAt).toString()
+        )
+
+        // Expired 59 s ago by the device clock: sent, the server's clock decides.
+        assertThat(request(consent, now = expiresAt + 59_000).execute(), Matchers.`is`(decision))
+        // Expired 61 s ago: refused locally.
+        val error = executeForError { request(consent, now = expiresAt + 61_000).execute() }
+        assertThat(error.consentSigningError, Matchers.`is`(ConsentSigningException.CONSENT_EXPIRED))
+    }
+
+    @Test
+    public fun `only signing that needs a prompt runs on the main thread`() {
+        val ran = mutableListOf<String>()
+        val switcher = object : ThreadSwitcher {
+            override fun mainThread(runnable: Runnable) {
+                ran.add("main"); runnable.run()
+            }
+
+            override fun backgroundThread(runnable: Runnable) {
+                ran.add("background"); runnable.run()
+            }
+        }
+        val callback = MockMyAccountCallback<ConsentDecision>()
+
+        ConsentApprovalRequest(decideRequest, ConsentFixtures.consent(), source, switcher).start(callback)
+        assertThat(ran, Matchers.`is`(listOf("background")))
+
+        ran.clear()
+        source.requiresPrompt = true
+        ConsentApprovalRequest(decideRequest, ConsentFixtures.consent(), source, switcher).start(callback)
+        assertThat(ran, Matchers.`is`(listOf("main")))
     }
 
     @Test

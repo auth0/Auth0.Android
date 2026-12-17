@@ -12,11 +12,6 @@ import com.auth0.android.Auth0Exception
  *
  * Compare instances with the companion constants, e.g.
  * `error == ConsentSigningException.USER_CANCELLED`.
- *
- * ## Availability
- *
- * This feature is currently in Early Access. It might change before General Availability, and
- * it must be enabled for your tenant.
  */
 public class ConsentSigningException internal constructor(
     internal val code: Code,
@@ -32,6 +27,7 @@ public class ConsentSigningException internal constructor(
         KEY_NOT_FOUND,
         KEY_ALREADY_EXISTS,
         KEY_ALREADY_REGISTERED,
+        REGISTRATION_IN_PROGRESS,
         KEY_NOT_REGISTERED,
         KEY_INVALIDATED,
         KEY_BELONGS_TO_ANOTHER_USER,
@@ -93,6 +89,14 @@ public class ConsentSigningException internal constructor(
         public val KEY_ALREADY_REGISTERED: ConsentSigningException =
             ConsentSigningException(Code.KEY_ALREADY_REGISTERED)
 
+        /**
+         * A registration of this key is already in progress. Wait for it to finish; don't start
+         * another one, which would register a second key with Auth0.
+         */
+        @JvmField
+        public val REGISTRATION_IN_PROGRESS: ConsentSigningException =
+            ConsentSigningException(Code.REGISTRATION_IN_PROGRESS)
+
         /** The key hasn't been registered with Auth0, so it has no `kid`. */
         @JvmField
         public val KEY_NOT_REGISTERED: ConsentSigningException =
@@ -121,7 +125,10 @@ public class ConsentSigningException internal constructor(
         public val CONSENT_EXPIRED: ConsentSigningException =
             ConsentSigningException(Code.CONSENT_EXPIRED)
 
-        /** The activity needed to show the authentication prompt is no longer available. */
+        /**
+         * The activity can't show the authentication prompt: it was destroyed, or it isn't in the
+         * foreground. Start the approval again while the screen is visible.
+         */
         @JvmField
         public val NO_ACTIVITY: ConsentSigningException = ConsentSigningException(Code.NO_ACTIVITY)
 
@@ -156,12 +163,13 @@ public class ConsentSigningException internal constructor(
             Code.KEY_NOT_FOUND -> "No consent signing key exists for this label."
             Code.KEY_ALREADY_EXISTS -> "A consent signing key already exists for this label."
             Code.KEY_ALREADY_REGISTERED -> "The consent signing key is already registered."
+            Code.REGISTRATION_IN_PROGRESS -> "A registration of this consent signing key is already in progress."
             Code.KEY_NOT_REGISTERED -> "The consent signing key is not registered."
             Code.KEY_INVALIDATED -> "The consent signing key was permanently invalidated."
             Code.KEY_BELONGS_TO_ANOTHER_USER -> "The consent signing key was registered for another user."
             Code.NOT_A_RICH_CONSENT -> "The consent has no authorization_details and must not be signed. Use the unsigned approveConsent."
             Code.CONSENT_EXPIRED -> "The consent has expired."
-            Code.NO_ACTIVITY -> "The activity is no longer available to show the authentication prompt."
+            Code.NO_ACTIVITY -> "The activity can't show the authentication prompt: it was destroyed or isn't in the foreground."
             Code.SDK_NOT_INITIALIZED -> "The SDK has no application context. Call Auth0.getInstance(context, ...) at app start."
             Code.PROMPT_REQUIRES_ASYNC -> "Signing needs user authentication or completes later, so it can't run from execute(). Use start() or await()."
             Code.SIGNING_FAILED -> "A Keystore or signing operation failed."

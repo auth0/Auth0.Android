@@ -4,11 +4,6 @@ package com.auth0.android.myaccount.consent
  * How the user must authenticate before a [ConsentSigningKey] can sign a consent.
  *
  * The Android Keystore enforces the protection on every signature.
- *
- * ## Availability
- *
- * This feature is currently in Early Access. It might change before General Availability, and
- * it must be enabled for your tenant.
  */
 public enum class ConsentSigningProtection {
     /**

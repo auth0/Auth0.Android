@@ -114,11 +114,6 @@ public class MyAccountException @JvmOverloads constructor(
      * Approvals fail locally before anything is sent. Key requests can also fail locally after
      * the server succeeded (e.g. a key deleted from Auth0 whose local Keystore entry couldn't be
      * removed), so don't use this to infer that no request was sent.
-     *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
      */
     public val consentSigningError: ConsentSigningException?
         get() = cause as? ConsentSigningException

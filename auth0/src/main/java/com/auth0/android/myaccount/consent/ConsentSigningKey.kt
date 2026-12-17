@@ -8,6 +8,7 @@ import androidx.annotation.VisibleForTesting
 import java.security.GeneralSecurityException
 import java.security.Signature
 import java.security.interfaces.ECPublicKey
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A device-bound ES256 key, kept in the Android Keystore, that signs consent approvals.
@@ -23,11 +24,6 @@ import java.security.interfaces.ECPublicKey
  *
  * Local keys and their metadata survive logout. Delete them with [delete] (this device only) or
  * `MyAccountAPIClient.deleteConsentSigningKey(kid)` (Auth0 and this device).
- *
- * ## Availability
- *
- * This feature is currently in Early Access. It might change before General Availability, and
- * it must be enabled for your tenant.
  */
 public class ConsentSigningKey internal constructor(
     /** The app-chosen label that identifies this key on the device. */
@@ -54,10 +50,29 @@ public class ConsentSigningKey internal constructor(
 
     /** Saves the register response, unless the key under [label] was replaced meanwhile. */
     internal fun saveRegistration(kid: String, subject: String?) {
-        synchronized(LOCK) {
+        synchronized(lockFor(label)) {
             checkCurrent()
             registry.saveRegistration(label, kid, subject)
         }
+    }
+
+    /**
+     * Marks this key as being registered, so a second concurrent registration fails fast instead
+     * of creating a second key on the server. Pair it with [endRegistration].
+     */
+    internal fun beginRegistration() {
+        synchronized(lockFor(label)) {
+            if (kid != null) {
+                throw ConsentSigningException.KEY_ALREADY_REGISTERED
+            }
+            if (!registering.add(label)) {
+                throw ConsentSigningException.REGISTRATION_IN_PROGRESS
+            }
+        }
+    }
+
+    internal fun endRegistration() {
+        registering.remove(label)
     }
 
     /** The public key as the JWK the register endpoint expects. */
@@ -90,8 +105,16 @@ public class ConsentSigningKey internal constructor(
     }
 
     public companion object {
-        /** Serialises generate, delete and registration updates, so they can't interleave. */
-        private val LOCK = Any()
+        /**
+         * One lock per label: generate, load, delete and registration updates for a label can't
+         * interleave, and slow work on one label doesn't block the others.
+         */
+        private val locks = ConcurrentHashMap<String, Any>()
+
+        /** Labels with a registration request in flight. */
+        private val registering: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        private fun lockFor(label: String): Any = locks.computeIfAbsent(label) { Any() }
         private const val ALIAS_PREFIX = "auth0.consent."
         private const val SIGNATURE_ALGORITHM = "SHA256withECDSA"
 
@@ -104,7 +127,9 @@ public class ConsentSigningKey internal constructor(
          * Generates a new consent signing key in the Android Keystore. StrongBox is used when the
          * device has it, otherwise the TEE.
          *
-         * This is a local, synchronous operation: no network and no UI.
+         * This is a local, synchronous operation: no network and no UI. It does slow Keystore work
+         * (generating a StrongBox key can take a second or more), so call it off the main thread,
+         * e.g. with `withContext(Dispatchers.IO)`.
          *
          * ## Recovery
          *
@@ -120,11 +145,6 @@ public class ConsentSigningKey internal constructor(
          * - [ConsentSigningException.HARDWARE_UNAVAILABLE] or
          *   [ConsentSigningException.PROTECTION_UNSUPPORTED]: choose another protection, or tell
          *   the user the device isn't supported.
-         *
-         * ## Availability
-         *
-         * This feature is currently in Early Access. It might change before General
-         * Availability, and it must be enabled for your tenant.
          *
          * @param label an app-chosen label for the key, e.g. `"biometric"`.
          * @param protection how the user must authenticate before each signature.
@@ -145,7 +165,7 @@ public class ConsentSigningKey internal constructor(
             label: String,
             protection: ConsentSigningProtection,
             allowSoftwareKey: Boolean = false
-        ): ConsentSigningKey = synchronized(LOCK) {
+        ): ConsentSigningKey = synchronized(lockFor(label)) {
             val context = ConsentKeyRegistry.storedContext()
             val keyStore = defaultKeyStore
             val alias = aliasFor(label)
@@ -170,7 +190,15 @@ public class ConsentSigningKey internal constructor(
                 throw ConsentSigningException.HARDWARE_UNAVAILABLE
             }
 
-            val publicKey = keyStore.publicKey(alias) ?: throw ConsentSigningException.KEY_NOT_FOUND
+            val publicKey = keyStore.publicKey(alias)
+            if (publicKey == null) {
+                // Don't leave a key behind that load can't use and generate can't replace.
+                keyStore.delete(alias)
+                throw ConsentSigningException(
+                    ConsentSigningException.Code.SIGNING_FAILED,
+                    IllegalStateException("The generated key has no readable public key")
+                )
+            }
             val registry = ConsentKeyRegistry.from()
             registry.clear(label)
             registry.saveProtection(label, protection)
@@ -178,12 +206,8 @@ public class ConsentSigningKey internal constructor(
         }
 
         /**
-         * Loads a key generated earlier with [generate].
-         *
-         * ## Availability
-         *
-         * This feature is currently in Early Access. It might change before General
-         * Availability, and it must be enabled for your tenant.
+         * Loads a key generated earlier with [generate]. This reads the Keystore: call it off the
+         * main thread.
          *
          * If the Keystore still holds a key for [label] but its metadata is gone (for example after
          * the app's preferences were cleared or restored from a backup), this returns `null` while
@@ -197,7 +221,7 @@ public class ConsentSigningKey internal constructor(
          */
         @JvmStatic
         @Throws(ConsentSigningException::class)
-        public fun load(label: String): ConsentSigningKey? = synchronized(LOCK) {
+        public fun load(label: String): ConsentSigningKey? = synchronized(lockFor(label)) {
             val registry = ConsentKeyRegistry.from()
             val keyStore = defaultKeyStore
             val alias = aliasFor(label)
@@ -218,12 +242,8 @@ public class ConsentSigningKey internal constructor(
 
         /**
          * Deletes the key and its metadata from this device only. The key stays registered with
-         * Auth0; use `MyAccountAPIClient.deleteConsentSigningKey(kid)` to remove both.
-         *
-         * ## Availability
-         *
-         * This feature is currently in Early Access. It might change before General
-         * Availability, and it must be enabled for your tenant.
+         * Auth0; use `MyAccountAPIClient.deleteConsentSigningKey(kid)` to remove both. This
+         * writes to the Keystore: call it off the main thread.
          *
          * @param label the label used when the key was generated.
          * @throws ConsentSigningException [ConsentSigningException.SDK_NOT_INITIALIZED], or
@@ -232,7 +252,7 @@ public class ConsentSigningKey internal constructor(
         @JvmStatic
         @Throws(ConsentSigningException::class)
         public fun delete(label: String) {
-            synchronized(LOCK) {
+            synchronized(lockFor(label)) {
                 val registry = ConsentKeyRegistry.from()
                 defaultKeyStore.delete(aliasFor(label))
                 registry.clear(label)
@@ -245,10 +265,10 @@ public class ConsentSigningKey internal constructor(
          */
         @Throws(ConsentSigningException::class)
         internal fun deleteLocalKey(kid: String) {
-            synchronized(LOCK) {
+            val label = ConsentKeyRegistry.from().labelForKid(kid) ?: return
+            synchronized(lockFor(label)) {
                 val registry = ConsentKeyRegistry.from()
-                val label = registry.labelForKid(kid) ?: return
-                if (registry.kid(label) != kid) {
+                if (registry.labelForKid(kid) != label || registry.kid(label) != kid) {
                     return
                 }
                 defaultKeyStore.delete(aliasFor(label))

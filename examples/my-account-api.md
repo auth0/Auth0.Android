@@ -833,12 +833,12 @@ myAccountClient.updateUserProfile(request)
 ```
 </details>
 
-### Consents [EA]
+### Consents [Limited EA]
 
 Let the user approve or deny consent requests on their device (for example, a CIBA or push-notification request from another channel), and sign approvals with a device-bound key so the decision can't be repudiated later.
 
 > [!NOTE]
-> Consents and consent signing keys are currently in Early Access. They might change before General Availability, and the feature must be enabled for your tenant.
+> Consents and consent signing keys are currently in Limited Early Access. To request access to this feature, contact your Auth0 representative.
 
 > [!IMPORTANT]
 > Always show the consent to the user, including its `authorizationDetails`, before you approve it. The SDK can't check that the user saw what they are approving.
@@ -866,7 +866,7 @@ Which `approveConsent` to use:
 
 | Setting | Who | Where |
 |---|---|---|
-| The consents feature (`my_account_consents`) enabled for your tenant | Auth0 | Tenant (Early Access) |
+| The consents feature (`my_account_consents`) enabled for your tenant | Auth0 | Tenant (Limited Early Access) |
 | The My Account API activated, with a client grant for your app covering `read:me:consents`, `create:me:consents`, `create:me:consent_signing_keys`, `read:me:consent_signing_keys`, `delete:me:consent_signing_keys` | Tenant admin | Auth0 Dashboard > Applications > APIs > Auth0 My Account API > Application Access |
 | `my-account` in the application's `async_approval_notification_channels` | Tenant admin | Management API (application settings) |
 | Optional: `require_consent_non_repudiation` on the API, so Auth0 rejects unsigned approvals | Tenant admin | Management API (resource server) |
@@ -886,7 +886,10 @@ Create the `Auth0` instance with `Auth0.getInstance(context, ...)` at app start 
 
 On success, the SDK stores the returned `kid` with the key, so `ConsentSigningKey.load()` returns a registered key in later sessions. Keys survive logout.
 
+`generate`, `load` and `delete` do Keystore work, and generating a StrongBox key can take a second or more, so call them off the main thread. Register a key once: while a registration is still running, another `registerConsentSigningKey` for the same key fails with `REGISTRATION_IN_PROGRESS` instead of creating a second key.
+
 ```kotlin
+// On a background thread
 val key = ConsentSigningKey.load("biometric")
     ?: ConsentSigningKey.generate("biometric", ConsentSigningProtection.BIOMETRIC)
 
@@ -907,8 +910,10 @@ if (key.kid == null) {
 
 ```kotlin
 try {
-    val key = ConsentSigningKey.load("biometric")
-        ?: ConsentSigningKey.generate("biometric", ConsentSigningProtection.BIOMETRIC)
+    val key = withContext(Dispatchers.IO) {
+        ConsentSigningKey.load("biometric")
+            ?: ConsentSigningKey.generate("biometric", ConsentSigningProtection.BIOMETRIC)
+    }
     if (key.kid == null) {
         myAccountClient.registerConsentSigningKey(key, "Pixel 9").await()
     }
@@ -923,6 +928,7 @@ try {
     <summary>Using Java</summary>
 
 ```java
+// On a background thread
 ConsentSigningKey key = ConsentSigningKey.load("biometric");
 if (key == null) {
     key = ConsentSigningKey.generate("biometric", ConsentSigningProtection.BIOMETRIC);
@@ -947,6 +953,7 @@ Keys survive logout: a key identifies the device, not the session, and it's regi
 |---|---|---|
 | `generate` for a label that already has a key | `KEY_ALREADY_EXISTS` | Use `load(label)`, or `delete(label)` first to replace it |
 | `register` for a key that already has a `kid` | `KEY_ALREADY_REGISTERED` | Nothing: it's registered |
+| `register` while another registration of the same key is running | `REGISTRATION_IN_PROGRESS` | Wait for the first call's result; don't register again |
 | `register` fails (network, 400, 401/403, 429) | `MyAccountException` | The key stays unregistered (`kid == null`), which is safe. Retry `register` with the same key |
 | `register` fails with 422 | `MyAccountException` (422) | The user has 8 keys. List them with `getConsentSigningKeys()`, delete an unused one with `deleteConsentSigningKey(kid)`, then retry |
 | `register` timed out, but Auth0 may have created the key | `MyAccountException` (network) | Retry with the same key. Then, from `getConsentSigningKeys()`, delete keys with the same `deviceIdentifier` whose `kid` differs from `key.kid`. Never delete `key.kid` itself |
@@ -1010,7 +1017,11 @@ myAccountClient.getConsents()
 #### Approve a consent with a signature
 **Scopes required:** `create:me:consents`
 
-Pass the `Consent` exactly as the SDK returned it. For consents started by a push notification, also pass the `challengeResponse` that the Guardian SDK builds from `consent.challenge`. Use `ConsentPromptOptions` to customise the prompt text.
+Before asking the user to approve, show them what they're approving: the consent's `requestedDetails.authorizationDetails` (for example, the amount and payee) and its `bindingMessage`. The SDK can't check that the user saw it.
+
+Pass the `Consent` exactly as the SDK returned it. For consents started by a push notification, also pass the `challengeResponse` that the Guardian SDK builds from `consent.challenge`. Use `ConsentPromptOptions` to customise the prompt text; if you don't set a description, the prompt shows the consent's binding message. Start the approval while the activity is in the foreground: if it's stopped (for example, when an approval is triggered from a notification), the request fails with `NO_ACTIVITY` instead of showing the prompt.
+
+The SDK checks `expires_at` against the device clock before the prompt and again before sending, with 60 seconds of leeway for clock differences, and fails with `CONSENT_EXPIRED`. The server's clock decides: it answers `404` for a consent that has expired or no longer exists.
 
 Local failures (no request is sent) are reported as a `MyAccountException` whose `consentSigningError` is set, e.g. `USER_CANCELLED`, `LOCKED_OUT`, `KEY_INVALIDATED` (a new biometric was enrolled: delete and re-create the key), `KEY_NOT_REGISTERED`, `KEY_BELONGS_TO_ANOTHER_USER`, `CONSENT_EXPIRED`, or `NOT_A_RICH_CONSENT` (use the unsigned approval below). The SDK doesn't retry automatically. See [Handle errors](#handle-errors) for a full example.
 
@@ -1147,7 +1158,7 @@ myAccountClient.denyConsent(consent.getId())
 #### Sign with your own key
 **Scopes required:** `create:me:consents`
 
-If you manage the signing key yourself (for example, protected by an app PIN), implement `ConsentSigner`. Return the raw 64-byte `R || S` ES256 signature of `signingInput`, and use the `kid` Auth0 returned when you registered the public key.
+If you manage the signing key yourself (for example, protected by an app PIN), implement `ConsentSigner`. Return the raw 64-byte `R || S` ES256 signature of `signingInput`, and use the `kid` Auth0 returned when you registered the public key. With `start()` and `await()`, `sign` is called on a background thread; call the callback exactly once, from any thread (the SDK ignores any later call). Switch to the main thread yourself to show UI.
 
 ```kotlin
 val signer = object : ConsentSigner {
@@ -1273,7 +1284,8 @@ myAccountClient.approveConsent(consent, key, activity)
                 local == ConsentSigningException.KEY_INVALIDATED -> reRegisterKey()      // see "Recover from key errors"
                 local == ConsentSigningException.CONSENT_EXPIRED -> refreshConsents()
                 local != null -> showMessage("Couldn't approve. Please try again.")
-                error.statusCode == 409 -> refreshConsents()                            // already decided or expired
+                error.statusCode == 404 -> refreshConsents()                            // expired or no longer exists
+                error.statusCode == 409 -> refreshConsents()                            // already decided
                 error.statusCode == 401 -> renewMyAccountToken()
                 error.statusCode == 429 -> showMessage("Please wait a moment and try again.") // no automatic retry
                 error.isNetworkError -> showMessage("Check your connection.")
@@ -1306,8 +1318,10 @@ myAccountClient.approveConsent(consent, key, activity)
                 refreshConsents();
             } else if (local != null) {
                 showMessage("Couldn't approve. Please try again.");
+            } else if (error.getStatusCode() == 404) {
+                refreshConsents(); // expired or no longer exists
             } else if (error.getStatusCode() == 409) {
-                refreshConsents(); // already decided or expired
+                refreshConsents(); // already decided
             } else if (error.getStatusCode() == 401) {
                 renewMyAccountToken();
             } else if (error.getStatusCode() == 429) {
@@ -1334,7 +1348,9 @@ Suggested app behaviour per local error (`consentSigningError`). For local error
 | `CONSENT_EXPIRED` | Refresh the consent list |
 | `NOT_A_RICH_CONSENT` | Developer error: approve consents without `authorization_details` with the unsigned `approveConsent(consent)` |
 | `HARDWARE_UNAVAILABLE` / `PROTECTION_UNSUPPORTED` | The device can't support this protection: choose another, or show an "unsupported device" message |
-| `NO_ACTIVITY` / `PROMPT_REQUIRES_ASYNC` / `SIGNING_FAILED` | Generic "Couldn't approve, try again"; log the error code (`error.getCode()`, e.g. `a0.sdk.consent_signing.signing_failed`) |
+| `NO_ACTIVITY` | The activity was stopped or destroyed: start the approval again while the screen is in the foreground |
+| `REGISTRATION_IN_PROGRESS` | Another registration of the key is running: wait for its result |
+| `PROMPT_REQUIRES_ASYNC` / `SIGNING_FAILED` | Generic "Couldn't approve, try again"; log the error code (`error.getCode()`, e.g. `a0.sdk.consent_signing.signing_failed`) |
 | `SDK_NOT_INITIALIZED` | Developer error: call `Auth0.getInstance(context, ...)` at app start |
 
 Server errors are a `MyAccountException` with `consentSigningError == null`. Branch on `statusCode`; `getDescription()` has details for debugging.
@@ -1343,7 +1359,7 @@ Server errors are a `MyAccountException` with `consentSigningError == null`. Bra
 |---|---|
 | 400 | Invalid request, e.g. an invalid JWK or signature, a payload mismatch, or an unknown `kid` |
 | 401 / 403 | Invalid token, or a missing scope |
-| 404 | Consent or key not found |
-| 409 | The consent was already decided or has expired |
+| 404 | The consent has expired or doesn't exist, or the key wasn't found |
+| 409 | The consent was already decided |
 | 422 | The user already has the maximum number of keys (8) |
 | 429 | Rate limited |

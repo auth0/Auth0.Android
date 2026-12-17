@@ -169,6 +169,16 @@ public class BiometricAuthenticatorTest {
         verify(prompt).cancelAuthentication()
     }
 
+    @Test
+    public fun `the prompt is released after its final result`() {
+        authenticator.authenticate(promptInfo(), null) { results.add(it) }
+        promptCallback!!.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+
+        authenticator.cancel()
+
+        verify(prompt, never()).cancelAuthentication()
+    }
+
     // promptInfo
 
     @Test

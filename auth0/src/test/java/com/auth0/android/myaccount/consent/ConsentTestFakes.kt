@@ -18,6 +18,7 @@ internal class FakeConsentKeyStore : ConsentKeyStore {
     val protections = mutableMapOf<String, ConsentSigningProtection>()
     var hardwareBacked = true
     var generateError: ConsentSigningException? = null
+    var publicKeyReadable = true
 
     override fun generate(context: Context, alias: String, protection: ConsentSigningProtection) {
         generateError?.let { throw it }
@@ -29,7 +30,8 @@ internal class FakeConsentKeyStore : ConsentKeyStore {
 
     override fun privateKey(alias: String): PrivateKey? = keys[alias]?.private
 
-    override fun publicKey(alias: String): ECPublicKey? = keys[alias]?.public as? ECPublicKey
+    override fun publicKey(alias: String): ECPublicKey? =
+        if (publicKeyReadable) keys[alias]?.public as? ECPublicKey else null
 
     override fun isHardwareBacked(alias: String): Boolean = hardwareBacked
 
@@ -46,6 +48,21 @@ internal class FakeConsentKeyStore : ConsentKeyStore {
 }
 
 internal object ConsentFixtures {
+    /** A mock activity in the given lifecycle state; it can show a prompt when started and not saved. */
+    fun activity(
+        state: androidx.lifecycle.Lifecycle.State = androidx.lifecycle.Lifecycle.State.RESUMED,
+        stateSaved: Boolean = false
+    ): androidx.fragment.app.FragmentActivity {
+        val lifecycle = org.mockito.kotlin.mock<androidx.lifecycle.Lifecycle>()
+        org.mockito.kotlin.whenever(lifecycle.currentState).thenReturn(state)
+        val fragmentManager = org.mockito.kotlin.mock<androidx.fragment.app.FragmentManager>()
+        org.mockito.kotlin.whenever(fragmentManager.isStateSaved).thenReturn(stateSaved)
+        val activity = org.mockito.kotlin.mock<androidx.fragment.app.FragmentActivity>()
+        org.mockito.kotlin.whenever(activity.lifecycle).thenReturn(lifecycle)
+        org.mockito.kotlin.whenever(activity.supportFragmentManager).thenReturn(fragmentManager)
+        return activity
+    }
+
     private val gson = GsonBuilder()
         .registerTypeAdapter(Consent::class.java, ConsentDeserializer())
         .create()

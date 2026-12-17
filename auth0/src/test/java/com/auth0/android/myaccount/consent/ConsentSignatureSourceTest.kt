@@ -12,6 +12,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
@@ -49,7 +50,7 @@ public class ConsentSignatureSourceTest {
         Auth0.getInstance(context, "CLIENT_ID", "samples.auth0.com")
         keyStore = FakeConsentKeyStore()
         ConsentSigningKey.defaultKeyStore = keyStore
-        activity = mock()
+        activity = ConsentFixtures.activity()
         promptSigner = mock()
     }
 
@@ -134,6 +135,43 @@ public class ConsentSignatureSourceTest {
 
         assertThat(source.requiresPrompt, Matchers.`is`(true))
         assertThat(cancelled, Matchers.`is`(true))
+    }
+
+    @Test
+    public fun `an activity in the background fails with NO_ACTIVITY instead of a prompt that never shows`() {
+        val key = key(ConsentSigningProtection.BIOMETRIC)
+        listOf(
+            ConsentFixtures.activity(state = androidx.lifecycle.Lifecycle.State.CREATED),
+            ConsentFixtures.activity(stateSaved = true)
+        ).forEach { background ->
+            val source = KeySignatureSource(key, token, background, ConsentPromptOptions(), promptSigner)
+
+            assertThat(
+                assertThrows(ConsentSigningException::class.java) { source.prepare() },
+                Matchers.`is`(ConsentSigningException.NO_ACTIVITY)
+            )
+            val result = Result()
+            source.sign(INPUT, result)
+            assertThat(result.error, Matchers.`is`(ConsentSigningException.NO_ACTIVITY))
+        }
+        verify(promptSigner, never()).sign(any(), any(), any(), any(), any(), any())
+    }
+
+    @Test
+    public fun `the prompt's cancel handle is released once the prompt has a result`() {
+        var cancelCalls = 0
+        val delivered = argumentCaptor<Callback<ByteArray, ConsentSigningException>>()
+        whenever(promptSigner.sign(eq(activity), any(), any(), any(), eq(INPUT), delivered.capture()))
+            .thenReturn { cancelCalls++ }
+        val source = source(key(ConsentSigningProtection.BIOMETRIC))
+        val result = Result()
+
+        source.sign(INPUT, result)
+        delivered.firstValue.onSuccess(ByteArray(64))
+        source.cancel()
+
+        assertThat(result.signature!!.size, Matchers.`is`(64))
+        assertThat(cancelCalls, Matchers.`is`(0))
     }
 
     @Test

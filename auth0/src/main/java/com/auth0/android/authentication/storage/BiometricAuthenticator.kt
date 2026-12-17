@@ -63,7 +63,16 @@ internal class BiometricAuthenticator(
         cryptoObject: BiometricPrompt.CryptoObject?,
         callback: BiometricResultCallback
     ) {
-        val prompt = promptFactory(activity, callback)
+        // Drop the prompt (and with it the activity) once the final result arrives.
+        val releasing = object : BiometricResultCallback() {
+            override fun onResult(result: BiometricResult) {
+                this@BiometricAuthenticator.prompt = null
+                callback.onResult(result)
+            }
+
+            override fun onAuthenticationFailed() = callback.onAuthenticationFailed()
+        }
+        val prompt = promptFactory(activity, releasing)
         this.prompt = prompt
         if (cryptoObject == null) {
             prompt.authenticate(promptInfo)

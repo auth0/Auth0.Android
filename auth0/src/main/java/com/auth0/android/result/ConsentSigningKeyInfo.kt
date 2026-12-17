@@ -5,11 +5,6 @@ import com.google.gson.annotations.SerializedName
 /**
  * A consent signing key registered with Auth0, as returned by the list and get endpoints. The
  * server doesn't return the public key here.
- *
- * ## Availability
- *
- * This feature is currently in Early Access. It might change before General Availability, and
- * it must be enabled for your tenant.
  */
 public data class ConsentSigningKeyInfo(
     @SerializedName("kid")
@@ -24,11 +19,6 @@ public data class ConsentSigningKeyInfo(
 
 /**
  * A consent signing key that was just registered.
- *
- * ## Availability
- *
- * This feature is currently in Early Access. It might change before General Availability, and
- * it must be enabled for your tenant.
  */
 public data class RegisteredConsentSigningKey(
     @SerializedName("kid")

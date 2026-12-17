@@ -10,6 +10,8 @@ import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers
 import org.junit.Assert.assertThrows
 import org.junit.Before
+import org.junit.Rule
+import com.auth0.android.util.CommonThreadSwitcherRule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
@@ -24,6 +26,10 @@ import java.security.Signature
 
 @RunWith(RobolectricTestRunner::class)
 public class ConsentPromptSignerTest {
+
+    @get:Rule
+    public val threadSwitcherRule: CommonThreadSwitcherRule = CommonThreadSwitcherRule()
+
 
     private lateinit var activity: FragmentActivity
     private lateinit var biometricManager: BiometricManager
@@ -52,12 +58,12 @@ public class ConsentPromptSignerTest {
     }
 
     private val signer by lazy {
-        ConsentPromptSigner { host ->
+        ConsentPromptSigner(authenticatorFactory = { host ->
             BiometricAuthenticator(host, biometricManager) { _, callback ->
                 promptCallback = callback
                 prompt
             }
-        }
+        })
     }
 
     /** The prompt that was shown, or `null` if none was. */
@@ -122,6 +128,33 @@ public class ConsentPromptSignerTest {
             update(INPUT)
         }
         assertThat(verifier.verify(result.signature), Matchers.`is`(true))
+    }
+
+    @Test
+    public fun `after the user authenticates, the signature is computed on a background thread`() {
+        val background = mutableListOf<Runnable>()
+        val switcher = object : com.auth0.android.request.internal.ThreadSwitcher {
+            override fun mainThread(runnable: Runnable) = runnable.run()
+            override fun backgroundThread(runnable: Runnable) {
+                background.add(runnable)
+            }
+        }
+        val offMain = ConsentPromptSigner(authenticatorFactory = { host ->
+            BiometricAuthenticator(host, biometricManager) { _, callback ->
+                promptCallback = callback
+                prompt
+            }
+        }, threadSwitcher = switcher)
+        offMain.sign(activity, ConsentSigningProtection.BIOMETRIC, ConsentPromptOptions(), signature, INPUT, result)
+        val prompt = launched!!
+        val authResult = mock<BiometricPrompt.AuthenticationResult>()
+        whenever(authResult.cryptoObject).thenReturn(prompt.cryptoObject)
+
+        prompt.callback.onAuthenticationSucceeded(authResult)
+        assertThat(result.signature, Matchers.nullValue()) // nothing signed on the prompt's thread
+
+        background.single().run()
+        assertThat(result.signature!!.size, Matchers.`is`(64))
     }
 
     @Test
@@ -196,6 +229,18 @@ public class ConsentPromptSignerTest {
 
         assertThat(launched, Matchers.nullValue())
         assertThat(result.error, Matchers.`is`(ConsentSigningException.PROTECTION_UNSUPPORTED))
+    }
+
+    @Test
+    public fun `the binding message is the default description, unless the app set one`() {
+        val default = ConsentPromptOptions().withDefaultDescription("ABCD1234")
+        assertThat(default.description, Matchers.`is`("ABCD1234"))
+        assertThat(default.title, Matchers.`is`(ConsentPromptOptions().title))
+
+        val custom = ConsentPromptOptions(description = "Pay 10 EUR")
+        assertThat(custom.withDefaultDescription("ABCD1234").description, Matchers.`is`("Pay 10 EUR"))
+        assertThat(ConsentPromptOptions().withDefaultDescription(null).description, Matchers.nullValue())
+        assertThat(ConsentPromptOptions().withDefaultDescription(" ").description, Matchers.nullValue())
     }
 
     @Test

@@ -65,7 +65,7 @@ public class MyAccountAPIClientConsentsTest {
         context = RuntimeEnvironment.getApplication()
         keyStore = FakeConsentKeyStore()
         ConsentSigningKey.defaultKeyStore = keyStore
-        activity = mock()
+        activity = ConsentFixtures.activity()
         client = MyAccountAPIClient(auth0, accessToken)
     }
 
@@ -437,6 +437,31 @@ public class MyAccountAPIClientConsentsTest {
 
         assertThat(error.consentSigningError, Matchers.`is`(ConsentSigningException.KEY_ALREADY_REGISTERED))
         assertThat(mockAPI.server.requestCount, Matchers.`is`(0))
+    }
+
+    @Test
+    public fun `a second registration of the same key while one is running sends nothing`() {
+        val key = ConsentSigningKey.generate("k", ConsentSigningProtection.NONE)
+        key.beginRegistration() // a first registration is still in flight
+        try {
+            val error = executeForError { client.registerConsentSigningKey(key, "Pixel 9").execute() }
+
+            assertThat(error.consentSigningError, Matchers.`is`(ConsentSigningException.REGISTRATION_IN_PROGRESS))
+            assertThat(error.getCode(), Matchers.`is`("a0.sdk.consent_signing.registration_in_progress"))
+            assertThat(mockAPI.server.requestCount, Matchers.`is`(0))
+        } finally {
+            key.endRegistration()
+        }
+    }
+
+    @Test
+    public fun `a failed registration frees the key for a retry`() {
+        val key = ConsentSigningKey.generate("k", ConsentSigningProtection.NONE)
+        enqueueError(429, "Too Many Requests")
+        executeForError { client.registerConsentSigningKey(key, "Pixel 9").execute() }
+        enqueueRegisteredKey()
+
+        assertThat(client.registerConsentSigningKey(key, "Pixel 9").execute().kid, Matchers.`is`(key.kid))
     }
 
     @Test

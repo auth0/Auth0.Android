@@ -16,11 +16,6 @@ import java.lang.reflect.Type
  * Show the consent to the user before approving it. To approve with a signature, pass this
  * object back unchanged: the signature covers the exact `authorization_details` and `created_at`
  * the server sent, so only consents parsed by the SDK can be signed.
- *
- * ## Availability
- *
- * This feature is currently in Early Access. It might change before General Availability, and
- * it must be enabled for your tenant.
  */
 public class Consent internal constructor(
     /** The consent identifier. */
@@ -50,11 +45,6 @@ public class Consent internal constructor(
 
 /**
  * The details of a [Consent] request.
- *
- * ## Availability
- *
- * This feature is currently in Early Access. It might change before General Availability, and
- * it must be enabled for your tenant.
  */
 public class ConsentRequestedDetails internal constructor(
     /** A message shown on both devices to tie them to the same transaction, if any. */

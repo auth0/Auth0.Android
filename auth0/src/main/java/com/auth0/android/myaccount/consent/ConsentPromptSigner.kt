@@ -7,6 +7,8 @@ import com.auth0.android.authentication.storage.BiometricAuthenticator
 import com.auth0.android.authentication.storage.BiometricAvailability
 import com.auth0.android.authentication.storage.BiometricResult
 import com.auth0.android.callback.Callback
+import com.auth0.android.request.internal.CommonThreadSwitcher
+import com.auth0.android.request.internal.ThreadSwitcher
 import java.security.Signature
 import java.security.SignatureException
 
@@ -18,12 +20,14 @@ import java.security.SignatureException
  */
 internal class ConsentPromptSigner(
     private val authenticatorFactory: (FragmentActivity) -> BiometricAuthenticator =
-        { BiometricAuthenticator(it) }
+        { BiometricAuthenticator(it) },
+    private val threadSwitcher: ThreadSwitcher = CommonThreadSwitcher.getInstance()
 ) {
 
     /**
      * Authenticates the user, then signs [input] with [signature] and delivers the raw `R || S`
-     * signature. Must be called on the main thread. Returns a function that cancels the prompt.
+     * signature. Must be called on the main thread; the signature itself is computed on a
+     * background thread, so [callback] completes there. Returns a function that cancels the prompt.
      */
     fun sign(
         activity: FragmentActivity,
@@ -54,8 +58,10 @@ internal class ConsentPromptSigner(
         )
         authenticator.authenticate(promptInfo, BiometricPrompt.CryptoObject(signature)) { result ->
             when (result) {
-                is BiometricResult.Success ->
-                    signAuthorized(result.cryptoObject?.signature ?: signature, input, callback)
+                is BiometricResult.Success -> {
+                    val authorized = result.cryptoObject?.signature ?: signature
+                    threadSwitcher.backgroundThread { signAuthorized(authorized, input, callback) }
+                }
 
                 is BiometricResult.Error -> callback.onFailure(mapError(result.errorCode))
             }

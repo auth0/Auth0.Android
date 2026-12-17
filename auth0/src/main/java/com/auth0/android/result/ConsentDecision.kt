@@ -11,11 +11,6 @@ import java.lang.reflect.Type
 
 /**
  * The result of approving or denying a [Consent].
- *
- * ## Availability
- *
- * This feature is currently in Early Access. It might change before General Availability, and
- * it must be enabled for your tenant.
  */
 @JsonAdapter(ConsentDecision.Deserializer::class)
 public data class ConsentDecision(
@@ -52,11 +47,6 @@ public data class ConsentDecision(
 
 /**
  * The status of a [Consent] after a decision.
- *
- * ## Availability
- *
- * This feature is currently in Early Access. It might change before General Availability, and
- * it must be enabled for your tenant.
  */
 public enum class ConsentDecisionStatus(internal val value: String?) {
     /** The consent was approved. */

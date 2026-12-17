@@ -995,11 +995,6 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
     /**
      * Retrieves the current user's consent requests.
      *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
-     *
      * ## Scopes Required
      * `read:me:consents`
      *
@@ -1027,11 +1022,6 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
 
     /**
      * Retrieves a single consent request of the current user.
-     *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
      *
      * ## Scopes Required
      * `read:me:consents`
@@ -1075,10 +1065,18 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * or [com.auth0.android.myaccount.consent.ConsentSigningProtection.DEVICE_CREDENTIAL], a
      * system prompt is shown over [activity] and the Keystore only signs after the user
      * authenticates. Such keys work with `start()` and `await()` only; `execute()` fails with
-     * [ConsentSigningException.PROMPT_REQUIRES_ASYNC].
+     * [ConsentSigningException.PROMPT_REQUIRES_ASYNC]. Start the request while [activity] is in
+     * the foreground: if it's stopped or its state is saved, the request fails with
+     * [ConsentSigningException.NO_ACTIVITY] instead of showing the prompt.
      *
-     * **Show the consent to the user before calling this.** The SDK can't check that the user saw
-     * what they are approving.
+     * **Show the consent to the user before calling this**, including its `authorization_details`
+     * (e.g. the amount and payee). The SDK can't check that the user saw what they are approving.
+     * If [promptOptions] has no description, the prompt shows the consent's binding message.
+     *
+     * Before the prompt and again before sending, the SDK checks `expires_at` against the device
+     * clock, with 60 seconds of leeway for clock differences, and fails with
+     * [ConsentSigningException.CONSENT_EXPIRED]. The server's clock decides: it answers `404` for
+     * a consent that has expired or no longer exists.
      *
      * Local failures (e.g. the user cancelled the prompt) are reported as a [MyAccountException]
      * whose [MyAccountException.consentSigningError] is set; no request is sent in that case.
@@ -1086,11 +1084,6 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * approve them with the unsigned [approveConsent] instead. The SDK doesn't retry
      * automatically (OkHttp's standard single retry of a `503` with `Retry-After: 0` still
      * applies, as for every request).
-     *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
      *
      * ## Scopes Required
      * `create:me:consents`
@@ -1122,8 +1115,9 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
         challengeResponse: String? = null,
         promptOptions: ConsentPromptOptions = ConsentPromptOptions()
     ): Request<ConsentDecision, MyAccountException> {
+        val options = promptOptions.withDefaultDescription(consent.requestedDetails.bindingMessage)
         val source =
-            KeySignatureSource(key, accessToken, activity, promptOptions, consentPromptSigner)
+            KeySignatureSource(key, accessToken, activity, options, consentPromptSigner)
         return ConsentApprovalRequest(decideRequest(consent.id, APPROVE, challengeResponse), consent, source)
     }
 
@@ -1139,11 +1133,6 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      *
      * **Show the consent to the user before calling this.** The SDK can't check that the user saw
      * what they are approving.
-     *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
      *
      * ## Scopes Required
      * `create:me:consents`
@@ -1186,11 +1175,6 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      *
      * **Show the consent to the user before calling this.**
      *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
-     *
      * ## Scopes Required
      * `create:me:consents`
      *
@@ -1218,11 +1202,6 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
 
     /**
      * Denies a consent. No signature is needed.
-     *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
      *
      * ## Scopes Required
      * `create:me:consents`
@@ -1266,11 +1245,8 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      *   [getConsentSigningKeys], delete keys with the same `device_identifier` whose `kid` is not
      *   the key's [ConsentSigningKey.kid]. Never delete the key's own `kid`.
      * - [ConsentSigningException.KEY_ALREADY_REGISTERED]: nothing to do, the key is registered.
-     *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
+     * - [ConsentSigningException.REGISTRATION_IN_PROGRESS]: another registration of this key is
+     *   still running. Wait for its result instead of registering again.
      *
      * ## Scopes Required
      * `create:me:consent_signing_keys`
@@ -1310,10 +1286,9 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
         return ConsentKeyRequest(
             request,
             before = {
-                if (key.kid != null) {
-                    throw ConsentSigningException.KEY_ALREADY_REGISTERED
-                }
                 it.addParameter(JWK_KEY, key.publicJwk())
+                // Last, so release only runs for the call that marked the key.
+                key.beginRegistration()
             },
             after = {
                 // The OAS requires kid, but Gson can still leave it null: fail instead of crashing.
@@ -1325,17 +1300,13 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
                     )
                 }
                 key.saveRegistration(kid, accessTokenSubject(accessToken))
-            }
+            },
+            release = { key.endRegistration() }
         )
     }
 
     /**
      * Retrieves the consent signing keys registered for the current user.
-     *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
      *
      * ## Scopes Required
      * `read:me:consent_signing_keys`
@@ -1367,11 +1338,6 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
 
     /**
      * Retrieves a consent signing key registered for the current user.
-     *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
      *
      * ## Scopes Required
      * `read:me:consent_signing_keys`
@@ -1411,11 +1377,6 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * Requires `Auth0.getInstance(context, ...)` (an overload that takes a `Context`): otherwise
      * the request fails with
      * [ConsentSigningException.SDK_NOT_INITIALIZED] and nothing is sent.
-     *
-     * ## Availability
-     *
-     * This feature is currently in Early Access. It might change before General Availability,
-     * and it must be enabled for your tenant.
      *
      * ## Scopes Required
      * `delete:me:consent_signing_keys`

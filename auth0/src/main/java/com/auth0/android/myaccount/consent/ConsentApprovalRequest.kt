@@ -11,6 +11,7 @@ import com.auth0.android.result.ConsentDecision
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -39,8 +40,8 @@ internal class ConsentApprovalRequest(
             threadSwitcher.mainThread { callback.onFailure(wrap(e)) }
             return
         }
-        threadSwitcher.mainThread {
-            source.sign(prepared.input, object : Callback<ByteArray, ConsentSigningException> {
+        onSigningThread {
+            source.sign(prepared.input, FirstResultOnly(object : Callback<ByteArray, ConsentSigningException> {
                 override fun onSuccess(result: ByteArray) {
                     try {
                         attachSignature(prepared, result)
@@ -54,7 +55,7 @@ internal class ConsentApprovalRequest(
                 override fun onFailure(error: ConsentSigningException) {
                     threadSwitcher.mainThread { callback.onFailure(wrap(error)) }
                 }
-            })
+            }))
         }
     }
 
@@ -68,10 +69,10 @@ internal class ConsentApprovalRequest(
         }
         val rawSignature = suspendCancellableCoroutine<ByteArray> { continuation ->
             continuation.invokeOnCancellation { threadSwitcher.mainThread { source.cancel() } }
-            threadSwitcher.mainThread {
+            onSigningThread {
                 // Cancelled before this ran: the cancel handler found no prompt, so don't show one.
-                if (!continuation.isActive) return@mainThread
-                source.sign(prepared.input, object : Callback<ByteArray, ConsentSigningException> {
+                if (!continuation.isActive) return@onSigningThread
+                source.sign(prepared.input, FirstResultOnly(object : Callback<ByteArray, ConsentSigningException> {
                     override fun onSuccess(result: ByteArray) {
                         continuation.resume(result)
                     }
@@ -79,7 +80,7 @@ internal class ConsentApprovalRequest(
                     override fun onFailure(error: ConsentSigningException) {
                         continuation.resumeWithException(wrap(error))
                     }
-                })
+                }))
             }
         }
         try {
@@ -99,7 +100,7 @@ internal class ConsentApprovalRequest(
             }
             var rawSignature: ByteArray? = null
             var signingError: ConsentSigningException? = null
-            source.sign(prepared.input, object : Callback<ByteArray, ConsentSigningException> {
+            source.sign(prepared.input, FirstResultOnly(object : Callback<ByteArray, ConsentSigningException> {
                 override fun onSuccess(result: ByteArray) {
                     rawSignature = result
                 }
@@ -107,7 +108,7 @@ internal class ConsentApprovalRequest(
                 override fun onFailure(error: ConsentSigningException) {
                     signingError = error
                 }
-            })
+            }))
             signingError?.let { throw it }
             // A ConsentSigner that completes later can't be used from a blocking call.
             attachSignature(
@@ -145,6 +146,30 @@ internal class ConsentApprovalRequest(
         return this
     }
 
+    /**
+     * Only a prompt needs the main thread. Signing without one (a Keystore key without user
+     * authentication, or an app [ConsentSigner]) runs on a background thread.
+     */
+    private fun onSigningThread(block: () -> Unit) {
+        val runnable = Runnable(block)
+        if (source.requiresPrompt) threadSwitcher.mainThread(runnable) else threadSwitcher.backgroundThread(runnable)
+    }
+
+    /** Passes on the first result only, so a signer that calls back twice can't send or resume twice. */
+    private class FirstResultOnly(
+        private val delegate: Callback<ByteArray, ConsentSigningException>
+    ) : Callback<ByteArray, ConsentSigningException> {
+        private val done = AtomicBoolean(false)
+
+        override fun onSuccess(result: ByteArray) {
+            if (done.compareAndSet(false, true)) delegate.onSuccess(result)
+        }
+
+        override fun onFailure(error: ConsentSigningException) {
+            if (done.compareAndSet(false, true)) delegate.onFailure(error)
+        }
+    }
+
     private fun prepare(): Prepared {
         val payload = ConsentJws.payload(consent)
         if (isExpired()) {
@@ -164,10 +189,14 @@ internal class ConsentApprovalRequest(
         decideRequest.addParameter(KID_KEY, prepared.kid)
     }
 
-    /** An unparseable `expires_at` is left for the server to judge. */
+    /**
+     * `true` only when the consent expired more than [EXPIRY_LEEWAY_MS] ago by the device clock, so
+     * a fast device clock doesn't reject a consent that's still valid. Anything closer, and an
+     * unparseable `expires_at`, is left for the server, whose clock decides (it answers `404`).
+     */
     private fun isExpired(): Boolean {
         return try {
-            OffsetDateTime.parse(consent.expiresAt).toInstant().toEpochMilli() <= now()
+            OffsetDateTime.parse(consent.expiresAt).toInstant().toEpochMilli() + EXPIRY_LEEWAY_MS <= now()
         } catch (e: DateTimeParseException) {
             false
         }
@@ -176,6 +205,9 @@ internal class ConsentApprovalRequest(
     internal companion object {
         private const val SIGNATURE_KEY = "signature"
         private const val KID_KEY = "kid"
+
+        /** Tolerated device clock difference for the local expiry check. */
+        internal const val EXPIRY_LEEWAY_MS = 60_000L
 
         internal fun wrap(error: ConsentSigningException): MyAccountException =
             MyAccountException(error.message ?: "Consent signing failed", error)

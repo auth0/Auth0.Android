@@ -1,6 +1,7 @@
 package com.auth0.android.myaccount.consent
 
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import com.auth0.android.callback.Callback
 import com.auth0.android.request.internal.Jwt
 import com.google.gson.JsonParseException
@@ -16,7 +17,10 @@ internal abstract class ConsentSignatureSource {
     /** Runs the local checks and returns the `kid`. Throws [ConsentSigningException]. */
     abstract fun prepare(): String
 
-    /** Delivers the raw `R || S` signature of [input]. Called on the main thread. */
+    /**
+     * Delivers the raw `R || S` signature of [input]. Called on the main thread when
+     * [requiresPrompt], otherwise on a background thread. May complete on any thread.
+     */
     abstract fun sign(input: ByteArray, callback: Callback<ByteArray, ConsentSigningException>)
 
     /** Cancels a prompt in progress, if any. */
@@ -76,16 +80,36 @@ internal class KeySignatureSource(
             callback.onFailure(ConsentSigningException.NO_ACTIVITY)
             return
         }
+        // The cancel handle reaches the activity, so drop it once the prompt has a result.
+        val releasing = object : Callback<ByteArray, ConsentSigningException> {
+            override fun onSuccess(result: ByteArray) {
+                cancelPrompt = null
+                callback.onSuccess(result)
+            }
+
+            override fun onFailure(error: ConsentSigningException) {
+                cancelPrompt = null
+                callback.onFailure(error)
+            }
+        }
         cancelPrompt =
-            promptSigner.sign(activity, key.protection, options, signature, input, callback)
+            promptSigner.sign(activity, key.protection, options, signature, input, releasing)
     }
 
     override fun cancel() {
         cancelPrompt?.invoke()
     }
 
+    /**
+     * The activity, if it can show a prompt now. `BiometricPrompt` silently does nothing for an
+     * activity in the background (its state already saved), and the request would never complete.
+     */
     private fun availableActivity(): FragmentActivity? =
-        activityRef.get()?.takeUnless { it.isDestroyed }
+        activityRef.get()?.takeIf {
+            !it.isDestroyed && !it.isFinishing &&
+                    it.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                    !it.supportFragmentManager.isStateSaved
+        }
 }
 
 internal class AppSignatureSource(private val signer: ConsentSigner) : ConsentSignatureSource() {

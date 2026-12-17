@@ -12,37 +12,30 @@ import kotlinx.coroutines.withContext
 /**
  * Wraps a key request with a local step before it ([before]: checks, adding the JWK) and after a
  * successful response ([after]: saving or removing local metadata). Used by register and by
- * delete. Nothing local changes when the request fails.
+ * delete. Nothing local changes when the request fails. [release] runs once the request has
+ * finished, if [before] succeeded.
+ *
+ * The local steps do Keystore and preferences I/O, so every mode runs them off the main thread:
+ * `start()` runs the whole request on a background thread and calls back on the main thread.
  */
 internal class ConsentKeyRequest<T>(
     private val request: Request<T, MyAccountException>,
     private val before: (Request<T, MyAccountException>) -> Unit,
     private val after: (T) -> Unit,
+    private val release: () -> Unit = {},
     private val threadSwitcher: ThreadSwitcher = CommonThreadSwitcher.getInstance()
 ) : Request<T, MyAccountException> {
 
     override fun start(callback: Callback<T, MyAccountException>) {
-        try {
-            before(request)
-        } catch (e: ConsentSigningException) {
-            threadSwitcher.mainThread { callback.onFailure(ConsentApprovalRequest.wrap(e)) }
-            return
+        threadSwitcher.backgroundThread {
+            val result = try {
+                execute()
+            } catch (e: MyAccountException) {
+                threadSwitcher.mainThread { callback.onFailure(e) }
+                return@backgroundThread
+            }
+            threadSwitcher.mainThread { callback.onSuccess(result) }
         }
-        request.start(object : Callback<T, MyAccountException> {
-            override fun onSuccess(result: T) {
-                try {
-                    after(result)
-                } catch (e: ConsentSigningException) {
-                    callback.onFailure(ConsentApprovalRequest.wrap(e))
-                    return
-                }
-                callback.onSuccess(result)
-            }
-
-            override fun onFailure(error: MyAccountException) {
-                callback.onFailure(error)
-            }
-        })
     }
 
     @JvmSynthetic
@@ -55,9 +48,13 @@ internal class ConsentKeyRequest<T>(
     @Throws(MyAccountException::class)
     override fun execute(): T {
         runLocal { before(request) }
-        val result = request.execute()
-        runLocal { after(result) }
-        return result
+        try {
+            val result = request.execute()
+            runLocal { after(result) }
+            return result
+        } finally {
+            release()
+        }
     }
 
     override fun addParameters(parameters: Map<String, String>): Request<T, MyAccountException> {
