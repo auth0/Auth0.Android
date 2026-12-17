@@ -53,7 +53,7 @@ When using DPoP with `CredentialsManager` or `SecureCredentialsManager`, the `Au
 
 ```kotlin
 
-val auth0 = Auth0.getInstance("YOUR_CLIENT_ID", "YOUR_DOMAIN")
+val auth0 = Auth0.getInstance(context, "YOUR_CLIENT_ID", "YOUR_DOMAIN")
 val apiClient = AuthenticationAPIClient(auth0).useDPoP(context)  // DPoP enabled
 val storage = SharedPreferencesStorage(context)
 val manager = CredentialsManager(apiClient, storage)
