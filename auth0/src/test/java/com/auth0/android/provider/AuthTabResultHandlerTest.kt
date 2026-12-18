@@ -9,8 +9,11 @@ import org.hamcrest.MatcherAssert.assertThat
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 public class AuthTabResultHandlerTest {
 
     @Test
@@ -68,6 +71,10 @@ public class AuthTabResultHandlerTest {
         handler.handle(AuthTabIntent.RESULT_VERIFICATION_FAILED, null)
 
         assertThat(error?.getCode(), `is`("a0.auth_tab_verification_failed"))
+        assertThat(
+            error?.getDescription(),
+            `is`("Auth Tab redirect verification failed. For an https redirect, check that your domain's assetlinks.json matches this app.")
+        )
     }
 
     @Test
