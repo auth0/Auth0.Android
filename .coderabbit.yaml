@@ -1,0 +1,7 @@
+language: "en-US"
+reviews:
+  high_level_summary: false
+  high_level_summary_in_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
