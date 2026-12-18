@@ -355,6 +355,33 @@ client.updateUserProfile(UpdateUserProfileRequest(givenName = "Jane")).await()
 
 See the [full usage example](examples/my-account-api.md#get-the-user-profile-beta) for callback, coroutine and Java samples.
 
+### My Account API: consents [Limited EA]
+
+> [!NOTE]
+> Consents and consent signing keys are currently in Limited Early Access. To request access to this feature, contact your Auth0 representative.
+
+Let the user approve or deny consent requests, and sign approvals of rich consents (with `authorization_details`) with a device-bound key in the Android Keystore for non-repudiation. Show the consent's `authorization_details` to the user before approving it: the binding message isn't part of what gets signed, so don't rely on it to describe the request. The key APIs need `Auth0.getInstance(context, ...)` (an overload that takes a `Context`) at app start.
+
+```kotlin
+val client = MyAccountAPIClient(account, accessToken)
+
+// Once per user on this device: create and register a biometric-protected key.
+// Keys survive logout, so use a label per user on shared devices.
+val label = "biometric-$userId"
+val key = withContext(Dispatchers.IO) { // Keystore work: keep it off the main thread
+    ConsentSigningKey.load(label)
+        ?: ConsentSigningKey.generate(label, ConsentSigningProtection.BIOMETRIC)
+}
+if (key.kid == null) client.registerConsentSigningKey(key, "Pixel 9").await()
+
+// Show the consent's authorization_details to the user, then approve with a signature
+// (shows the biometric prompt)
+val consent = client.getConsent(consentId).await()
+client.approveConsent(consent, key, activity).await()
+```
+
+See the [full usage example](examples/my-account-api.md#consents-limited-ea) for prerequisites, unsigned approval, deny, key management, error handling, callback, coroutine and Java samples.
+
 ## Credentials Manager
 
 This library ships with two additional classes that help you manage the Credentials received during authentication.

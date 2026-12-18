@@ -44,6 +44,7 @@ public class CredentialsManagerException :
         BIOMETRIC_ERROR_UNABLE_TO_PROCESS,
         BIOMETRICS_INVALID_USER,
         BIOMETRIC_AUTHENTICATION_FAILED,
+        BIOMETRIC_PROMPT_IN_PROGRESS,
         NO_NETWORK,
         API_ERROR,
         SSO_EXCHANGE_FAILED,
@@ -152,6 +153,13 @@ public class CredentialsManagerException :
         public val BIOMETRICS_INVALID_USER: CredentialsManagerException =
             CredentialsManagerException(Code.BIOMETRICS_INVALID_USER)
 
+        /**
+         * A consent approval prompt (My Account API) is already showing on the activity. Retry
+         * after it closes.
+         */
+        public val BIOMETRIC_PROMPT_IN_PROGRESS: CredentialsManagerException =
+            CredentialsManagerException(Code.BIOMETRIC_PROMPT_IN_PROGRESS)
+
         //Exceptions thrown when making api calls for access token renewal
         public val NO_NETWORK: CredentialsManagerException =
             CredentialsManagerException(Code.NO_NETWORK)
@@ -217,6 +225,7 @@ public class CredentialsManagerException :
                 Code.BIOMETRIC_ERROR_UNABLE_TO_PROCESS -> "Failed to authenticate because the sensor was unable to process the current image."
                 Code.BIOMETRICS_INVALID_USER -> "The user didn't pass the authentication challenge."
                 Code.BIOMETRIC_AUTHENTICATION_FAILED -> "Biometric authentication failed."
+                Code.BIOMETRIC_PROMPT_IN_PROGRESS -> "Cannot authenticate because a consent approval prompt is already showing on this activity. Try again after it closes."
                 Code.NO_NETWORK -> "Failed to execute the network request."
                 Code.API_ERROR -> "An error occurred while processing the request."
                 Code.SSO_EXCHANGE_FAILED ->"The exchange of the refresh token for SSO credentials failed."
