@@ -4,6 +4,9 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators
 import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleObserver
 import com.auth0.android.authentication.storage.BiometricAuthenticator
 import com.auth0.android.callback.Callback
 import org.hamcrest.MatcherAssert.assertThat
@@ -32,6 +35,7 @@ public class ConsentPromptSignerTest {
 
 
     private lateinit var activity: FragmentActivity
+    private lateinit var lifecycle: Lifecycle
     private lateinit var biometricManager: BiometricManager
     private lateinit var keyPair: KeyPair
     private lateinit var signature: Signature
@@ -79,6 +83,8 @@ public class ConsentPromptSignerTest {
     @Before
     public fun setUp() {
         activity = mock()
+        lifecycle = mock()
+        whenever(activity.lifecycle).thenReturn(lifecycle)
         biometricManager = mock()
         prompt = mock()
         whenever(biometricManager.canAuthenticate(any())).thenReturn(BiometricManager.BIOMETRIC_SUCCESS)
@@ -247,7 +253,10 @@ public class ConsentPromptSignerTest {
     public fun `a second prompt on the same activity fails with PROMPT_IN_PROGRESS without creating it`() {
         val fragmentManager = mock<androidx.fragment.app.FragmentManager>()
         whenever(fragmentManager.isStateSaved).thenReturn(false)
-        val host = mock<FragmentActivity>().also { whenever(it.supportFragmentManager).thenReturn(fragmentManager) }
+        val host = mock<FragmentActivity>().also {
+            whenever(it.supportFragmentManager).thenReturn(fragmentManager)
+            whenever(it.lifecycle).thenReturn(lifecycle)
+        }
         var created = 0
         val tracking = ConsentPromptSigner(authenticatorFactory = { h ->
             BiometricAuthenticator(h, biometricManager) { _, callback ->
@@ -266,6 +275,39 @@ public class ConsentPromptSignerTest {
         assertThat(created, Matchers.`is`(1))
         promptCallback!!.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
         assertThat(first.error, Matchers.`is`(ConsentSigningException.USER_CANCELLED)) // the first still gets its result
+    }
+
+    @Test
+    public fun `the activity being destroyed during the prompt fails with NO_ACTIVITY once`() {
+        sign(ConsentSigningProtection.BIOMETRIC)
+        val observer = argumentCaptor<LifecycleObserver>()
+        verify(lifecycle).addObserver(observer.capture())
+
+        // A rotation destroys the activity; AndroidX drops the prompt's callback.
+        (observer.firstValue as LifecycleEventObserver).onStateChanged(activity, Lifecycle.Event.ON_DESTROY)
+
+        assertThat(result.error, Matchers.`is`(ConsentSigningException.NO_ACTIVITY))
+        verify(prompt).cancelAuthentication()
+
+        // A late result from the dismissed prompt is ignored.
+        result.error = null
+        launched!!.callback.onAuthenticationError(BiometricPrompt.ERROR_CANCELED, "Cancelled")
+        assertThat(result.error, Matchers.nullValue())
+        assertThat(result.signature, Matchers.nullValue())
+    }
+
+    @Test
+    public fun `other lifecycle events don't end the prompt, and a result stops watching the activity`() {
+        sign(ConsentSigningProtection.BIOMETRIC)
+        val observer = argumentCaptor<LifecycleObserver>()
+        verify(lifecycle).addObserver(observer.capture())
+
+        (observer.firstValue as LifecycleEventObserver).onStateChanged(activity, Lifecycle.Event.ON_PAUSE)
+        assertThat(result.error, Matchers.nullValue())
+
+        launched!!.callback.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+        assertThat(result.error, Matchers.`is`(ConsentSigningException.USER_CANCELLED))
+        verify(lifecycle).removeObserver(observer.firstValue)
     }
 
     @Test

@@ -43,9 +43,8 @@ internal class KeySignatureSource(
 
     override fun prepare(): String {
         val kid = key.kid ?: throw ConsentSigningException.KEY_NOT_REGISTERED
-        val registeredSubject = key.registeredSubject
         val currentSubject = accessTokenSubject(accessToken)
-        if (registeredSubject != null && currentSubject != null && registeredSubject != currentSubject) {
+        if (currentSubject != null && key.registeredForAnotherUser(currentSubject)) {
             throw ConsentSigningException.KEY_BELONGS_TO_ANOTHER_USER
         }
         if (requiresPrompt && availableActivity() == null) {

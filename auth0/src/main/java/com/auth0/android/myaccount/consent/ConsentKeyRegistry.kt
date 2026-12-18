@@ -4,11 +4,14 @@ import android.content.Context
 import com.auth0.android.Auth0
 import com.auth0.android.authentication.storage.SharedPreferencesStorage
 import com.auth0.android.authentication.storage.Storage
+import com.auth0.android.dpop.DPoPUtil
+import java.security.MessageDigest
 
 /**
  * Non-secret metadata for each consent signing key label: its protection, and once registered,
- * the `kid` and the `sub` of the user it was registered for. The private key itself stays in the
- * Keystore. Logout doesn't clear these entries.
+ * the `kid` and a SHA-256 hash of the `sub` of the user it was registered for (only compared,
+ * so the user ID itself isn't stored). The private key itself stays in the Keystore. Logout
+ * doesn't clear these entries.
  */
 internal class ConsentKeyRegistry(private val storage: Storage) {
 
@@ -19,7 +22,11 @@ internal class ConsentKeyRegistry(private val storage: Storage) {
 
     fun kid(label: String): String? = storage.retrieveString(kidKey(label))
 
-    fun subject(label: String): String? = storage.retrieveString(subjectKey(label))
+    /** Whether [label] was registered for a user other than [subject]. `false` if unknown. */
+    fun registeredForAnotherUser(label: String, subject: String): Boolean {
+        val stored = storage.retrieveString(subjectKey(label)) ?: return false
+        return stored != hashSubject(subject)
+    }
 
     fun labelForKid(kid: String): String? = storage.retrieveString(kidLookupKey(kid))
 
@@ -29,7 +36,7 @@ internal class ConsentKeyRegistry(private val storage: Storage) {
 
     fun saveRegistration(label: String, kid: String, subject: String?) {
         // The kid is written last, so the lookup and subject exist whenever the kid is visible.
-        storage.store(subjectKey(label), subject)
+        storage.store(subjectKey(label), subject?.let(::hashSubject))
         storage.store(kidLookupKey(kid), label)
         storage.store(kidKey(label), kid)
     }
@@ -53,6 +60,10 @@ internal class ConsentKeyRegistry(private val storage: Storage) {
         @Throws(ConsentSigningException::class)
         fun storedContext(): Context =
             Auth0.applicationContext ?: throw ConsentSigningException.SDK_NOT_INITIALIZED
+
+        private fun hashSubject(subject: String): String = DPoPUtil.encodeBase64Url(
+            MessageDigest.getInstance("SHA-256").digest(subject.toByteArray(Charsets.UTF_8))
+        )
 
         private fun protectionKey(label: String) = "label.$label.protection"
         private fun kidKey(label: String) = "label.$label.kid"

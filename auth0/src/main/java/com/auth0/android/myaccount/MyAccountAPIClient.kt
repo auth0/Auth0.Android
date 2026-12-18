@@ -1067,11 +1067,17 @@ public class MyAccountAPIClient @VisibleForTesting(otherwise = VisibleForTesting
      * authenticates. Such keys work with `start()` and `await()` only; `execute()` fails with
      * [ConsentSigningException.PROMPT_REQUIRES_ASYNC]. Start the request while [activity] is in
      * the foreground: if it's stopped or its state is saved, the request fails with
-     * [ConsentSigningException.NO_ACTIVITY] instead of showing the prompt.
+     * [ConsentSigningException.NO_ACTIVITY] instead of showing the prompt. It also fails with
+     * `NO_ACTIVITY` if [activity] is destroyed while the prompt is showing (e.g. the screen
+     * rotates): nothing was signed and the consent stays pending, so approve it again from the
+     * new activity.
      *
      * **Show the consent to the user before calling this**, including its `authorization_details`
      * (e.g. the amount and payee). The SDK can't check that the user saw what they are approving.
-     * If [promptOptions] has no description, the prompt shows the consent's binding message.
+     * If [promptOptions] has no description, the prompt shows the consent's binding message. The
+     * binding message only lets the user match this device with the one that started the
+     * request: it's set by that client and isn't part of what gets signed, so it can't be relied
+     * on to describe the `authorization_details`.
      *
      * Before the prompt and again before sending, the SDK checks `expires_at` against the device
      * clock, with 60 seconds of leeway for clock differences, and fails with

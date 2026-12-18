@@ -5,7 +5,9 @@ package com.auth0.android.myaccount.consent
  *
  * [negativeButtonText] is only used for [ConsentSigningProtection.BIOMETRIC] keys; the system
  * provides the button for [ConsentSigningProtection.DEVICE_CREDENTIAL] keys. When [description]
- * is `null`, the prompt shows the consent's binding message, if it has one.
+ * is `null`, the prompt shows the consent's binding message, if it has one. The binding message
+ * is set by the client that started the request and isn't signed, so it's only for matching the
+ * two devices: show the consent's `authorization_details` in the app before the prompt.
  *
  * @throws IllegalArgumentException if [title] or [negativeButtonText] is blank, which the
  * system prompt doesn't allow.

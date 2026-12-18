@@ -360,7 +360,7 @@ See the [full usage example](examples/my-account-api.md#get-the-user-profile-bet
 > [!NOTE]
 > Consents and consent signing keys are currently in Limited Early Access. To request access to this feature, contact your Auth0 representative.
 
-Let the user approve or deny consent requests, and sign approvals of rich consents (with `authorization_details`) with a device-bound key in the Android Keystore for non-repudiation. Show the consent to the user before approving it. The key APIs need `Auth0.getInstance(context, ...)` (an overload that takes a `Context`) at app start.
+Let the user approve or deny consent requests, and sign approvals of rich consents (with `authorization_details`) with a device-bound key in the Android Keystore for non-repudiation. Show the consent's `authorization_details` to the user before approving it: the binding message isn't part of what gets signed, so don't rely on it to describe the request. The key APIs need `Auth0.getInstance(context, ...)` (an overload that takes a `Context`) at app start.
 
 ```kotlin
 val client = MyAccountAPIClient(account, accessToken)

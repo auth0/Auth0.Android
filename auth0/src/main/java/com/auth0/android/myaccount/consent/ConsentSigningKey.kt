@@ -42,8 +42,9 @@ public class ConsentSigningKey internal constructor(
     public val kid: String?
         get() = registry.kid(label)
 
-    internal val registeredSubject: String?
-        get() = registry.subject(label)
+    /** Whether this key was registered for a user other than [subject]. `false` if unknown. */
+    internal fun registeredForAnotherUser(subject: String): Boolean =
+        registry.registeredForAnotherUser(label, subject)
 
     internal val requiresUserAuthentication: Boolean
         get() = protection != ConsentSigningProtection.NONE

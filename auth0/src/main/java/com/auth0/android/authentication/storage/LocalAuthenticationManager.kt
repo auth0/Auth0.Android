@@ -39,7 +39,10 @@ internal class LocalAuthenticationManager(
                 authenticationLevels
             )
         }
-        authenticator.authenticate(biometricPromptInfo, null, this)
+        if (!authenticator.authenticate(biometricPromptInfo, null, this)) {
+            // A consent prompt is open on this activity; a second prompt would take its result.
+            resultCallback.onFailure(CredentialsManagerException.BIOMETRIC_PROMPT_IN_PROGRESS)
+        }
     }
 
     override fun onResult(result: BiometricResult) {

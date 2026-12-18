@@ -128,7 +128,9 @@ public class ConsentSigningException internal constructor(
 
         /**
          * The activity can't show the authentication prompt: it was destroyed, or it isn't in the
-         * foreground. Start the approval again while the screen is visible.
+         * foreground. Also returned when the activity is destroyed while the prompt is showing,
+         * for example on a screen rotation. Nothing was signed, so start the approval again
+         * from the visible activity.
          */
         @JvmField
         public val NO_ACTIVITY: ConsentSigningException = ConsentSigningException(Code.NO_ACTIVITY)

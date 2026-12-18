@@ -18,7 +18,12 @@ public enum class ConsentSigningProtection {
     DEVICE_CREDENTIAL,
 
     /**
-     * No user authentication. The key signs as long as the app can use it.
+     * No user authentication. A signature made with this key proves which device signed, not
+     * that the user approved: any code running in the app process, including third-party
+     * libraries, can use the key without the user knowing. On API 28+ the key can't sign while
+     * the device is locked, which fails with [ConsentSigningException.SIGNING_FAILED].
+     *
+     * Prefer [BIOMETRIC] or [DEVICE_CREDENTIAL] when the signature must show the user's approval.
      */
     NONE
 }

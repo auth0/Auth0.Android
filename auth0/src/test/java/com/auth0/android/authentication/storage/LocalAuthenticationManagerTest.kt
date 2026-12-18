@@ -624,6 +624,40 @@ public class LocalAuthenticationManagerTest {
         verify(callback).onFailure(CredentialsManagerException.BIOMETRIC_ERROR_HW_UNAVAILABLE)
     }
 
+    @Test
+    public fun testFailsWithPromptInProgressWhileAConsentPromptIsOpen() {
+        // A consent prompt (exclusive) is showing on the same activity.
+        var consentCallback: BiometricPrompt.AuthenticationCallback? = null
+        val consentPrompt = BiometricAuthenticator(fragmentActivity, biometricManager) { _, cb ->
+            consentCallback = cb
+            Mockito.mock(BiometricPrompt::class.java)
+        }
+        MatcherAssert.assertThat(
+            consentPrompt.authenticateExclusive(
+                BiometricAuthenticator.promptInfo("t", null, null, "Cancel", BiometricManager.Authenticators.BIOMETRIC_STRONG),
+                null
+            ) {},
+            Is.`is`(true)
+        )
+
+        LocalAuthenticationManager(fragmentActivity, getAuthenticationOptions(), biometricManager, callback)
+            .authenticate()
+
+        verify(callback).onFailure(exceptionCaptor.capture())
+        MatcherAssert.assertThat(
+            exceptionCaptor.firstValue,
+            Is.`is`(CredentialsManagerException.BIOMETRIC_PROMPT_IN_PROGRESS)
+        )
+        verify(callback, never()).onSuccess(any())
+
+        // Once the consent prompt closes, credentials prompts work again.
+        consentCallback!!.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+        val next: Callback<Boolean, CredentialsManagerException> = Mockito.mock()
+        LocalAuthenticationManager(fragmentActivity, getAuthenticationOptions(), biometricManager, next)
+            .authenticate()
+        verify(next, never()).onFailure(any())
+    }
+
     private fun getAuthenticationOptions(
         title: String = "title",
         description: String = "description",

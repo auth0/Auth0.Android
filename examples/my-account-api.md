@@ -884,6 +884,8 @@ Create the `Auth0` instance with `Auth0.getInstance(context, ...)` at app start 
 
 `ConsentSigningKey.generate()` creates a P-256 key in StrongBox or the TEE. It throws `ConsentSigningException`, e.g. `HARDWARE_UNAVAILABLE` on devices without a hardware-backed Keystore, `PROTECTION_UNSUPPORTED` for `DEVICE_CREDENTIAL` below API 30, or `BIOMETRIC_UNAVAILABLE` when the device can't authenticate the user for that protection (no fingerprint or face enrolled for `BIOMETRIC`, no screen lock for `DEVICE_CREDENTIAL`). Pass `allowSoftwareKey = true` to accept a software key on emulators; it is ignored unless your app is debuggable.
 
+Choose the protection with care. `BIOMETRIC` and `DEVICE_CREDENTIAL` keys only sign after the user authenticates, so the signature shows the user approved. A `NONE` key signs without the user: the signature proves which device signed, not that the user approved, and any code running in your app process, including third-party libraries, can use it. On API 28+ a `NONE` key can't sign while the device is locked (this fails with `SIGNING_FAILED`).
+
 On success, the SDK stores the returned `kid` with the key, so `ConsentSigningKey.load()` returns a registered key in later sessions. Keys survive logout.
 
 `generate`, `load` and `delete` do Keystore work, and generating a StrongBox key can take a second or more, so call them off the main thread. Register a key once: while a registration is still running, another `registerConsentSigningKey` for the same key fails with `REGISTRATION_IN_PROGRESS` instead of creating a second key.
@@ -948,6 +950,25 @@ if (key.getKid() == null) {
 #### Recover from key errors
 
 Keys survive logout: a key identifies the device, not the session, and it's registered with Auth0. When both the stored user and the current access token have a `sub`, the SDK refuses to sign for another user (`KEY_BELONGS_TO_ANOTHER_USER`); with an opaque token it can't check. To remove keys on logout, for example on shared devices, call `deleteConsentSigningKey(kid)`.
+
+The SDK keeps each key's metadata (its protection, its `kid` and a SHA-256 hash of the registering user's `sub`) in the app's private `SharedPreferences` file `com.auth0.consent_signing_keys`. It isn't cleared on logout. Keystore keys never leave the device, so a restored copy of this file is of no use on another device; exclude it from Android backup in your app's backup rules:
+
+```xml
+<!-- res/xml/backup_rules.xml (android:fullBackupContent, API 30 and below) -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="com.auth0.consent_signing_keys.xml" />
+</full-backup-content>
+
+<!-- res/xml/data_extraction_rules.xml (android:dataExtractionRules, API 31+) -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="com.auth0.consent_signing_keys.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="com.auth0.consent_signing_keys.xml" />
+    </device-transfer>
+</data-extraction-rules>
+```
 
 | Situation | Error | What to do |
 |---|---|---|
@@ -1019,6 +1040,8 @@ myAccountClient.getConsents()
 
 Before asking the user to approve, show them what they're approving: the consent's `requestedDetails.authorizationDetails` (for example, the amount and payee) and its `bindingMessage`. The SDK can't check that the user saw it.
 
+The binding message only lets the user match this device with the one that started the request. It's set by that client and isn't part of what gets signed (the signature covers `authorization_details`, the consent ID and its creation time), so a misbehaving client could show "Approve $5" while the signed details say $5,000. Always render `authorizationDetails` yourself; don't rely on the binding message, or on the prompt's default description, to describe them.
+
 Pass the `Consent` exactly as the SDK returned it. For consents started by a push notification, also pass the `challengeResponse` that the Guardian SDK builds from `consent.challenge`. Use `ConsentPromptOptions` to customise the prompt text; if you don't set a description, the prompt shows the consent's binding message. Start the approval while the activity is in the foreground: if it's stopped (for example, when an approval is triggered from a notification), the request fails with `NO_ACTIVITY` instead of showing the prompt.
 
 The SDK checks `expires_at` against the device clock before the prompt and again before sending, with 60 seconds of leeway for clock differences, and fails with `CONSENT_EXPIRED`. The server's clock decides: it answers `404` for a consent that has expired or no longer exists.
@@ -1077,7 +1100,9 @@ myAccountClient.approveConsent(consent, key, activity, challengeResponse, new Co
 ```
 </details>
 
-On a configuration change (for example, rotation) the system prompt can stay open and the request can still complete, so handle the result somewhere that outlives the activity, such as a `ViewModel` calling `await()`. If the activity is finished, the request fails with `USER_CANCELLED` or `NO_ACTIVITY`.
+If the activity is destroyed while the prompt is showing (for example, the screen rotates), the SDK dismisses the prompt and the request fails with `NO_ACTIVITY`. Nothing was signed and the consent stays pending, so start the approval again from the new activity.
+
+Only one prompt can be open per activity. While the consent prompt is showing, a `SecureCredentialsManager` call that needs biometric authentication on the same activity fails with `CredentialsManagerException.BIOMETRIC_PROMPT_IN_PROGRESS` instead of taking over the consent prompt; retry it once the prompt closes.
 
 #### Approve a consent without a signature
 **Scopes required:** `create:me:consents`
@@ -1348,7 +1373,7 @@ Suggested app behaviour per local error (`consentSigningError`). For local error
 | `CONSENT_EXPIRED` | Refresh the consent list |
 | `NOT_A_RICH_CONSENT` | Developer error: approve consents without `authorization_details` with the unsigned `approveConsent(consent)` |
 | `HARDWARE_UNAVAILABLE` / `PROTECTION_UNSUPPORTED` | The device can't support this protection: choose another, or show an "unsupported device" message |
-| `NO_ACTIVITY` | The activity was stopped or destroyed: start the approval again while the screen is in the foreground |
+| `NO_ACTIVITY` | The activity was stopped, or destroyed (e.g. rotated) while the prompt was showing: start the approval again while the screen is in the foreground |
 | `REGISTRATION_IN_PROGRESS` | Another registration of the key is running: wait for its result |
 | `PROMPT_IN_PROGRESS` | A prompt is already open (e.g. a second tap on Approve): ignore it and wait for the open prompt's result |
 | `PROMPT_REQUIRES_ASYNC` / `SIGNING_FAILED` | Generic "Couldn't approve, try again"; log the error code (`error.getCode()`, e.g. `a0.sdk.consent_signing.signing_failed`) |

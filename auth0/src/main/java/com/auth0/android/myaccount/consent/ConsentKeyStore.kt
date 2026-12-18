@@ -181,7 +181,12 @@ internal class AndroidConsentKeyStore : ConsentKeyStore {
                     )
                 }
 
-                ConsentSigningProtection.NONE -> Unit
+                ConsentSigningProtection.NONE -> {
+                    // No user presence, so at least keep the key unusable while the device is locked.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        builder.setUnlockedDeviceRequired(true)
+                    }
+                }
             }
             return builder.build()
         }

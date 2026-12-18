@@ -59,14 +59,16 @@ internal class BiometricAuthenticator(
     /**
      * Shows the prompt. [callback] receives exactly one final result; an unrecognised biometric
      * isn't one, because the prompt stays open and the user can retry (#1100).
+     *
+     * Returns `false` without creating a prompt while an exclusive prompt is open on the
+     * activity: AndroidX keeps one callback per activity, so this prompt would take over its
+     * result. Non-exclusive prompts don't block each other.
      */
     fun authenticate(
         promptInfo: BiometricPrompt.PromptInfo,
         cryptoObject: BiometricPrompt.CryptoObject?,
         callback: BiometricResultCallback
-    ) {
-        start(promptInfo, cryptoObject, callback, exclusive = false)
-    }
+    ): Boolean = start(promptInfo, cryptoObject, callback, exclusive = false)
 
     /**
      * Like [authenticate], but only if no prompt from this class is open on the activity. Returns
@@ -95,7 +97,7 @@ internal class BiometricAuthenticator(
         }
         val released = AtomicBoolean(false)
         val release = {
-            if (tracked && released.compareAndSet(false, true)) release(activity)
+            if (tracked && released.compareAndSet(false, true)) release(activity, exclusive)
         }
         // Drop the prompt (and with it the activity) once the final result arrives.
         val releasing = object : BiometricResultCallback() {
@@ -127,11 +129,9 @@ internal class BiometricAuthenticator(
         promptInfo: BiometricPrompt.PromptInfo,
         cryptoObject: BiometricPrompt.CryptoObject?,
         onResult: (BiometricResult) -> Unit
-    ) {
-        authenticate(promptInfo, cryptoObject, object : BiometricResultCallback() {
-            override fun onResult(result: BiometricResult) = onResult(result)
-        })
-    }
+    ): Boolean = authenticate(promptInfo, cryptoObject, object : BiometricResultCallback() {
+        override fun onResult(result: BiometricResult) = onResult(result)
+    })
 
     /** Dismisses the prompt, if one is showing. The callback then receives an error result. */
     fun cancel() {
@@ -140,20 +140,32 @@ internal class BiometricAuthenticator(
 
     companion object {
         /** Open prompts per activity. Weak keys, so a destroyed activity is never kept. */
-        private val openPrompts = WeakHashMap<FragmentActivity, Int>()
+        private val openPrompts = WeakHashMap<FragmentActivity, OpenPrompts>()
 
+        private class OpenPrompts(var total: Int, var exclusive: Int)
+
+        /**
+         * An exclusive prompt needs the activity to have no open prompt; any prompt needs it to
+         * have no open exclusive one.
+         */
         private fun acquire(activity: FragmentActivity, exclusive: Boolean): Boolean =
             synchronized(openPrompts) {
-                val open = openPrompts[activity] ?: 0
-                if (exclusive && open > 0) return false
-                openPrompts[activity] = open + 1
+                val open = openPrompts[activity]
+                if (open != null && (open.exclusive > 0 || (exclusive && open.total > 0))) {
+                    return false
+                }
+                val counts = open ?: OpenPrompts(0, 0).also { openPrompts[activity] = it }
+                counts.total++
+                if (exclusive) counts.exclusive++
                 true
             }
 
-        private fun release(activity: FragmentActivity) {
+        private fun release(activity: FragmentActivity, exclusive: Boolean) {
             synchronized(openPrompts) {
-                val open = (openPrompts[activity] ?: 1) - 1
-                if (open <= 0) openPrompts.remove(activity) else openPrompts[activity] = open
+                val open = openPrompts[activity] ?: return
+                open.total--
+                if (exclusive) open.exclusive--
+                if (open.total <= 0) openPrompts.remove(activity)
             }
         }
 

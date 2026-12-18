@@ -3,6 +3,8 @@ package com.auth0.android.myaccount.consent
 import androidx.biometric.BiometricManager.Authenticators
 import androidx.biometric.BiometricPrompt
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.auth0.android.authentication.storage.BiometricAuthenticator
 import com.auth0.android.authentication.storage.BiometricAvailability
 import com.auth0.android.authentication.storage.BiometricResult
@@ -11,6 +13,7 @@ import com.auth0.android.request.internal.CommonThreadSwitcher
 import com.auth0.android.request.internal.ThreadSwitcher
 import java.security.Signature
 import java.security.SignatureException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Signs with a user-authentication-bound key through `BiometricPrompt.CryptoObject`, so the
@@ -28,6 +31,10 @@ internal class ConsentPromptSigner(
      * Authenticates the user, then signs [input] with [signature] and delivers the raw `R || S`
      * signature. Must be called on the main thread; the signature itself is computed on a
      * background thread, so [callback] completes there. Returns a function that cancels the prompt.
+     *
+     * If [activity] is destroyed while the prompt is showing (a rotation, for example), AndroidX
+     * drops the prompt's callback, so the prompt is dismissed and [callback] fails with
+     * [ConsentSigningException.NO_ACTIVITY] instead of never completing.
      */
     fun sign(
         activity: FragmentActivity,
@@ -56,7 +63,17 @@ internal class ConsentPromptSigner(
             options.negativeButtonText,
             authenticators
         )
+        // Exactly one outcome: the prompt's result, or the activity being destroyed first.
+        val finished = AtomicBoolean(false)
+        val destroyObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_DESTROY && finished.compareAndSet(false, true)) {
+                authenticator.cancel()
+                callback.onFailure(ConsentSigningException.NO_ACTIVITY)
+            }
+        }
         val started = authenticator.authenticateExclusive(promptInfo, BiometricPrompt.CryptoObject(signature)) { result ->
+            if (!finished.compareAndSet(false, true)) return@authenticateExclusive
+            activity.lifecycle.removeObserver(destroyObserver)
             when (result) {
                 is BiometricResult.Success -> {
                     val authorized = result.cryptoObject?.signature ?: signature
@@ -71,6 +88,9 @@ internal class ConsentPromptSigner(
             // deliver the user's authentication to the wrong request.
             callback.onFailure(ConsentSigningException.PROMPT_IN_PROGRESS)
             return {}
+        }
+        if (!finished.get()) {
+            activity.lifecycle.addObserver(destroyObserver)
         }
         return { authenticator.cancel() }
     }

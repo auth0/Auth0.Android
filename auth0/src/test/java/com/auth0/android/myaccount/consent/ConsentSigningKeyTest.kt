@@ -141,8 +141,20 @@ public class ConsentSigningKeyTest {
 
         assertThat(loaded.protection, Matchers.`is`(ConsentSigningProtection.BIOMETRIC))
         assertThat(loaded.kid, Matchers.`is`("csk_1"))
-        assertThat(loaded.registeredSubject, Matchers.`is`("auth0|123"))
+        assertThat(loaded.registeredForAnotherUser("auth0|123"), Matchers.`is`(false))
+        assertThat(loaded.registeredForAnotherUser("auth0|456"), Matchers.`is`(true))
         assertThat(loaded.isHardwareBacked, Matchers.`is`(true))
+    }
+
+    @Test
+    public fun `the registered user ID is stored only as a hash`() {
+        ConsentSigningKey.generate("k", ConsentSigningProtection.NONE).saveRegistration("csk_1", "auth0|123")
+
+        val stored = context.getSharedPreferences(ConsentKeyRegistry.PREFERENCES_NAME, Context.MODE_PRIVATE)
+            .all.values.map { it.toString() }
+
+        assertThat(stored.none { it.contains("auth0|123") }, Matchers.`is`(true))
+        assertThat(ConsentSigningKey.load("k")!!.registeredForAnotherUser("auth0|123"), Matchers.`is`(false))
     }
 
     @Test
@@ -390,10 +402,19 @@ public class ConsentSigningKeyTest {
 
     @Test
     @Config(sdk = [33])
-    public fun `unprotected spec requires no user authentication`() {
+    public fun `unprotected spec requires no user authentication but an unlocked device`() {
         val spec = AndroidConsentKeyStore.buildSpec("a", ConsentSigningProtection.NONE, false)
 
         assertThat(spec.isUserAuthenticationRequired, Matchers.`is`(false))
+        assertThat(spec.isUnlockedDeviceRequired, Matchers.`is`(true))
         assertThat(spec.keystoreAlias, Matchers.`is`("a"))
+    }
+
+    @Test
+    @Config(sdk = [27])
+    public fun `unprotected spec builds below API 28, where the unlocked device option does not exist`() {
+        val spec = AndroidConsentKeyStore.buildSpec("a", ConsentSigningProtection.NONE, false)
+
+        assertThat(spec.isUserAuthenticationRequired, Matchers.`is`(false))
     }
 }

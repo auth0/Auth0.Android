@@ -223,6 +223,22 @@ public class BiometricAuthenticatorTest {
     }
 
     @Test
+    public fun `a non-exclusive prompt is refused while an exclusive prompt is open`() {
+        val host = visibleActivity()
+        assertThat(authenticatorFor(host).authenticateExclusive(promptInfo(), null) { results.add(it) }, Matchers.`is`(true))
+        val exclusive = promptCallback!!
+
+        var created = 0
+        val other = BiometricAuthenticator(host, biometricManager) { _, callback -> created++; promptCallback = callback; mock() }
+        assertThat(other.authenticate(promptInfo(), null) { results.add(it) }, Matchers.`is`(false))
+        assertThat(created, Matchers.`is`(0)) // the exclusive prompt keeps its callback
+
+        exclusive.onAuthenticationError(BiometricPrompt.ERROR_USER_CANCELED, "Cancelled")
+        assertThat(other.authenticate(promptInfo(), null) { results.add(it) }, Matchers.`is`(true))
+        assertThat(created, Matchers.`is`(1))
+    }
+
+    @Test
     public fun `prompts on an activity whose state is saved are not tracked`() {
         val fragmentManager = mock<androidx.fragment.app.FragmentManager>()
         whenever(fragmentManager.isStateSaved).thenReturn(true)
