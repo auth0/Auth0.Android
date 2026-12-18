@@ -47,6 +47,17 @@
 
 **Added**
 - feat(embedded): add /e/authorize email OTP flow  [\#1075](https://github.com/auth0/Auth0.Android/pull/1075) ([pmathew92](https://github.com/pmathew92))
+## [4.3.2](https://github.com/auth0/Auth0.Android/tree/4.3.2) (2026-12-18)
+[Full Changelog](https://github.com/auth0/Auth0.Android/compare/4.3.1...4.3.2)
+
+**Fixed**
+- fix(dpop): let DPoP requests try the next IP address [\#1157](https://github.com/auth0/Auth0.Android/pull/1157) ([jeltehomminga](https://github.com/jeltehomminga))
+- fix: Use HTTPS host/path for Auth Tab redirects [\#1164](https://github.com/auth0/Auth0.Android/pull/1164) ([utkrishtsahu](https://github.com/utkrishtsahu))
+- fix: keep expiresAt stable across DST and time zone changes [\#1145](https://github.com/auth0/Auth0.Android/pull/1145) ([utkrishtsahu](https://github.com/utkrishtsahu))
+
+**Security**
+- fix(deps): bump dokka to 2.3.0 to patch jackson-databind [\#1148](https://github.com/auth0/Auth0.Android/pull/1148) ([utkrishtsahu](https://github.com/utkrishtsahu))
+
 ## [4.3.1](https://github.com/auth0/Auth0.Android/tree/4.3.1) (2026-11-12)
 [Full Changelog](https://github.com/auth0/Auth0.Android/compare/4.3.0...4.3.1)
 
