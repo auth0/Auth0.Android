@@ -45,6 +45,7 @@ Auth0.Android/
 ├── README.md                                # User onboarding and requirements
 ├── EXAMPLES.md                              # Index linking to examples/
 ├── examples/                                # Usage patterns, one file per feature
+├── skills/                                  # Agent skills, one folder per feature (e.g. mfa, organizations), each with a SKILL.md
 └── V4_MIGRATION_GUIDE.md                    # v3 → v4 migration
 ```
 
@@ -60,6 +61,7 @@ Auth0.Android/
 - Declare explicit visibility modifiers and return types on all public declarations (`-Xexplicit-api=strict` — CI fails on implicit visibility)
 - Use specific exception types (`AuthenticationException`, `CredentialsManagerException`, `DPoPException`) — never bare `catch (Exception e)`
 - Update `README.md` and the relevant file under `examples/` in the same PR when changing public API, configuration, or integration patterns — examples must include Kotlin callback, coroutine, and Java samples for every async method
+- Update the matching `skills/<feature>/SKILL.md` in the same PR when a change alters how a feature that has a skill behaves or is used (API, options, defaults, errors, minimum version) — see [references/docs-update.md](references/docs-update.md)
 - Route new outbound requests through `RequestFactory` so they carry the `Auth0-Client` header via `Auth0UserAgent` — don't create a separate HTTP client
 - Keep `.version` as the sole version source of truth (injected via `gradle/versioning.gradle`)
 
@@ -127,11 +129,12 @@ See [references/pitfalls.md](references/pitfalls.md) for async test races, DPoP 
 
 ## Docs Update Rules
 
-A PR touching public API, config, or integration patterns is not complete until docs are updated in the same PR.
+A PR touching public API, config, integration patterns, or the behaviour of a feature that has a skill is not complete until docs, including `skills/`, are updated in the same PR.
 
 | Doc | Covers |
 |-----|--------|
 | `README.md` | Installation, requirements, quick-start, config |
 | `EXAMPLES.md` + `examples/` | `EXAMPLES.md` is an index; each feature has its own file under `examples/` with full Kotlin + Java usage |
+| `skills/<feature>/SKILL.md` | Agent guidance per feature: minimum version, the working call sequence, gotchas |
 
-See [references/docs-update.md](references/docs-update.md) for the full code-to-docs mapping. Read before finalizing any public API PR.
+See [references/docs-update.md](references/docs-update.md) for the full code-to-docs mapping. Read before finalizing any public API PR or a change to a feature that has a skill.
