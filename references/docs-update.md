@@ -25,6 +25,6 @@ Migration guides (`V4_MIGRATION_GUIDE.md`) are not tracked as fixed docs — fil
 | Behaviour, API, option, default, or error of a feature that has a skill | `skills/<feature>/SKILL.md`: code sample, Gotchas, and the **Minimum version** line (the release the change ships in) |
 | API of a feature that has a skill removed, renamed, or deprecated | `skills/<feature>/SKILL.md`: remove or replace every mention; a skill must never describe an API that no longer exists |
 
-Skills: edit only the affected `skills/<feature>/SKILL.md`. Skip it when the change doesn't alter how the feature is used (refactors, internal fixes, tests). Don't edit `metadata.library_version` by hand; it is set at release.
+Skills: edit only the affected `skills/<feature>/SKILL.md`. Skip it when the change doesn't alter how the feature is used (refactors, internal fixes, tests). Don't edit `metadata.library_version` by hand; it is set at release. A new skill must be listed in `.shiprc` `files` with the `library_version: {MAJOR}.{MINOR}.{PATCH}` pattern, or the release won't bump it; `SkillsTest` (`auth0/src/test/java/com/auth0/android/SkillsTest.kt`) fails when it is missing.
 
 > Never defer docs to a follow-up PR. A PR that ships a new public method without an entry in the relevant file under `examples/` is incomplete.
